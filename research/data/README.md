@@ -29,6 +29,22 @@ npm run research:evaluate
 The result is written to `research/results/synthetic_baseline_evaluation.json`. The current experiment compares a naive last-value baseline with a seven-day moving average using MAE; the moving average also reports RMSE. The current synthetic run is an engineering baseline only and is not evidence of production forecasting performance.
 The report includes RMSE, signed forecast bias, zero-demand behavior, chronological train/test coverage, scope, model version, and explicit limitations for each medicine.
 
+## Dataset readiness
+
+Run the operational-data readiness check from the backend directory:
+
+```bash
+npm run research:readiness
+```
+
+The report is written to `research/results/data_readiness_report.json`. It records the dataset date range and extraction date, per-medicine calendar coverage, missing medicine/date rows, zero-demand rates, stockout-censoring coverage, and an 80/20 chronological split. Missing dates are reported as gaps, never converted into zero demand. Duplicate keys, future dates, invalid quantities, mixed synthetic data, and insufficient history block baseline readiness. A passing baseline check is not production approval; explicit project, ML, and supervisor sign-off is still required.
+
+Run the readiness report tests from the repository root:
+
+```bash
+python -m unittest research.test_check_data_readiness
+```
+
 ## Tuned LightGBM forecasting model
 
 Run the research-grade LightGBM demand model from the backend directory:
