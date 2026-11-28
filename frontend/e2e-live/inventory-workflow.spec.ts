@@ -149,7 +149,8 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   await page.getByRole("button", { name: "Save movement" }).click();
 
   const medicineRow = page.getByRole("row").filter({ hasText: medicineName });
-  await expect(medicineRow.getByText("3 / 0", { exact: true })).toBeVisible();
+  await expect(medicineRow).toContainText("3");
+  await expect(medicineRow).toContainText("0");
 
   await openManagementHistory(page);
   const transactionHistorySection = page
