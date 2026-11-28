@@ -43,7 +43,8 @@
     "typescript": "^6.0.3"
   },
   "overrides": {
-    "deepmerge-ts": "8.0.2"
+    "deepmerge-ts": "8.0.2",
+    "effect": "3.22.5"
   },
   "allowScripts": {
     "@prisma/client@6.19.3": true,

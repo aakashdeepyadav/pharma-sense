@@ -27,6 +27,7 @@ npm run research:evaluate
 ```
 
 The result is written to `research/results/synthetic_baseline_evaluation.json`. The current experiment compares a naive last-value baseline with a seven-day moving average using MAE; the moving average also reports RMSE. The current synthetic run is an engineering baseline only and is not evidence of production forecasting performance.
+The report includes RMSE, signed forecast bias, zero-demand behavior, chronological train/test coverage, scope, model version, and explicit limitations for each medicine.
 
 ## Tuned LightGBM forecasting model
 

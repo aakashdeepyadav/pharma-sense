@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { assessDemandDrift, assessForecastQuality, assessForecastReadiness, evaluateHoldout, movingAverageForecast, movingAverageMae, naiveForecast } from './forecasting';
+import { assessDemandDrift, assessForecastQuality, assessForecastReadiness, evaluateForecastMetrics, evaluateHoldout, movingAverageForecast, movingAverageMae, naiveForecast } from './forecasting';
 
 assert.deepEqual(movingAverageForecast([2, 4, 6], 2, 3), [5, 5, 5]);
 assert.deepEqual(movingAverageForecast([], 7, 2), [0, 0]);
@@ -37,6 +37,12 @@ assert.deepEqual(assessDemandDrift([10, 10, 11, 11, 12, 12, 12, 18, 19, 20, 21, 
 	changeRatio: 0.8846153846153847,
 	status: 'WATCH',
 	message: 'Recent demand is 88.46% above the historical baseline and should be reviewed for drift.',
+});
+assert.deepEqual(evaluateForecastMetrics([0, 4, 2], [1, 2, 3]), {
+	mae: 1.3333333333333333,
+	rmse: 1.4142135623730951,
+	bias: 0,
+	zeroDemand: { points: 1, mae: 1 },
 });
 
 console.log('Forecasting baseline tests passed');

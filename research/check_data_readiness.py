@@ -25,7 +25,11 @@ def evaluate_operational_readiness() -> dict:
     report = {
         'dataset': 'operational_demand.csv',
         'operational_file_exists': OPERATIONAL_PATH.exists(),
+        'baseline_ready': False,
         'production_ready': False,
+        'synthetic_or_approved': 'unknown',
+        'approved_dataset_required': True,
+        'required_signoff': ['project lead', 'ML engineer', 'supervisor'],
         'fallback_dataset': SYNTHETIC_PATH.name,
         'reasons': [],
         'metrics': {},
@@ -64,15 +68,27 @@ def evaluate_operational_readiness() -> dict:
     if (df['quantity_issued'] < 0).any():
         report['reasons'].append('Negative demand values are present in operational data.')
 
+    if 'is_synthetic' in df.columns:
+        synthetic_values = df['is_synthetic'].fillna(False).astype(str).str.lower().isin({'true', '1', 'yes'})
+        report['synthetic_or_approved'] = 'synthetic' if synthetic_values.any() else 'approval-required'
+    else:
+        report['synthetic_or_approved'] = 'approval-required'
+
     if not report['reasons']:
-        report['production_ready'] = True
-        report['reasons'].append('Operational dataset meets the minimum readiness gate for a forecasting training check.')
+        report['baseline_ready'] = True
+        report['reasons'].append(
+            'Operational dataset meets the minimum baseline-history check, '
+            'but production readiness still requires documented approval and governance sign-off.'
+        )
 
     return report
 
 
 def main() -> None:
     report = evaluate_operational_readiness()
+    output_path = ROOT / 'research' / 'results' / 'data_readiness_report.json'
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    output_path.write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
     print(json.dumps(report, indent=2))
 
 
