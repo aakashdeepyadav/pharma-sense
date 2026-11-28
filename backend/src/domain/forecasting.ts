@@ -208,3 +208,35 @@ export function evaluateHoldout(values: number[], window: number, trainRatio = 0
     rmse: Math.sqrt(squaredError / actuals.length),
   };
 }
+
+export function evaluateForecastMetrics(actualValues: number[], predictedValues: number[]) {
+  if (actualValues.length === 0 || actualValues.length !== predictedValues.length) return null;
+
+  let absoluteError = 0;
+  let squaredError = 0;
+  let signedError = 0;
+  let zeroDemandAbsoluteError = 0;
+  let zeroDemandPoints = 0;
+
+  for (let index = 0; index < actualValues.length; index += 1) {
+    const difference = predictedValues[index] - actualValues[index];
+    const absoluteDifference = Math.abs(difference);
+    absoluteError += absoluteDifference;
+    squaredError += difference * difference;
+    signedError += difference;
+    if (actualValues[index] === 0) {
+      zeroDemandAbsoluteError += absoluteDifference;
+      zeroDemandPoints += 1;
+    }
+  }
+
+  return {
+    mae: absoluteError / actualValues.length,
+    rmse: Math.sqrt(squaredError / actualValues.length),
+    bias: signedError / actualValues.length,
+    zeroDemand: {
+      points: zeroDemandPoints,
+      mae: zeroDemandPoints === 0 ? null : zeroDemandAbsoluteError / zeroDemandPoints,
+    },
+  };
+}
