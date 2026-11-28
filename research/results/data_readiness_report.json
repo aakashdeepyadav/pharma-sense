@@ -1,24 +1,329 @@
 {
+  "report_version": "2.0.0",
   "dataset": "operational_demand.csv",
-  "operational_file_exists": true,
+  "scope": "Research dataset readiness; this report is not production approval.",
+  "synthetic_or_approved": "approval-required",
   "baseline_ready": true,
   "production_ready": false,
-  "synthetic_or_approved": "approval-required",
   "approved_dataset_required": true,
   "required_signoff": [
     "project lead",
     "ML engineer",
     "supervisor"
   ],
-  "fallback_dataset": "synthetic_demand.csv",
-  "reasons": [
-    "Operational dataset meets the minimum baseline-history check, but production readiness still requires documented approval and governance sign-off."
-  ],
+  "date_range": {
+    "from": "2024-01-01",
+    "to": "2026-09-30",
+    "extracted_as_of": "2026-11-28",
+    "calendar_days": 1004
+  },
   "metrics": {
     "rows": 20080,
     "medicines": 20,
     "unique_days": 1004,
-    "date_from": "2024-01-01T00:00:00+00:00",
-    "date_to": "2026-09-30T00:00:00+00:00"
-  }
+    "zero_demand_rows": 0,
+    "stockout_censored_rows": 0
+  },
+  "quality_checks": {
+    "non_empty_dataset": {
+      "passed": true,
+      "rows": 20080
+    },
+    "unique_medicine_date_rows": {
+      "passed": true,
+      "duplicate_rows": 0
+    },
+    "no_future_dates": {
+      "passed": true,
+      "future_rows": 0
+    },
+    "non_negative_integer_demand": {
+      "passed": true,
+      "invalid_rows": 0
+    },
+    "minimum_history": {
+      "passed": true,
+      "required_days": 30
+    },
+    "minimum_medicine_count": {
+      "passed": true,
+      "required_medicines": 2
+    },
+    "chronological_split_coverage": {
+      "passed": true,
+      "strategy": "80% chronological train / 20% chronological test by date",
+      "train_through": "2026-03-13",
+      "test_from": "2026-03-14"
+    }
+  },
+  "medicine_coverage": [
+    {
+      "medicine_id": "MED-001",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-002",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-003",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-004",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-005",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-006",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-007",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-008",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-009",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-010",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-011",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-012",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-013",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-014",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-015",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-016",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-017",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-018",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-019",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    },
+    {
+      "medicine_id": "MED-020",
+      "observations": 1004,
+      "observed_days": 1004,
+      "missing_calendar_days": 0,
+      "calendar_coverage_rate": 1.0,
+      "zero_demand_days": 0,
+      "zero_demand_rate": 0.0,
+      "chronological_split": {
+        "train_observations": 803,
+        "test_observations": 201
+      }
+    }
+  ],
+  "reasons": [],
+  "warnings": [
+    "No stockout-censored rows are represented; observed issues may understate requested demand."
+  ],
+  "limitations": [
+    "A passing baseline readiness check does not imply privacy review, owner approval, or production fitness.",
+    "Forecast evaluation must keep the chronological split and report limitations by medicine."
+  ]
 }
