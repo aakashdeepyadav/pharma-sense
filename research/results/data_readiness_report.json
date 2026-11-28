@@ -1,0 +1,24 @@
+{
+  "dataset": "operational_demand.csv",
+  "operational_file_exists": true,
+  "baseline_ready": true,
+  "production_ready": false,
+  "synthetic_or_approved": "approval-required",
+  "approved_dataset_required": true,
+  "required_signoff": [
+    "project lead",
+    "ML engineer",
+    "supervisor"
+  ],
+  "fallback_dataset": "synthetic_demand.csv",
+  "reasons": [
+    "Operational dataset meets the minimum baseline-history check, but production readiness still requires documented approval and governance sign-off."
+  ],
+  "metrics": {
+    "rows": 20080,
+    "medicines": 20,
+    "unique_days": 1004,
+    "date_from": "2024-01-01T00:00:00+00:00",
+    "date_to": "2026-09-30T00:00:00+00:00"
+  }
+}
