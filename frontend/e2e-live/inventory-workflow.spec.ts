@@ -135,9 +135,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   await page.getByLabel("Expiry date").fill(expiryDate);
   await page.getByRole("button", { name: "Receive stock" }).last().click();
   await openWorkspaceSection(page, /Batches & Expiry/);
-  const receivedBatchesSection = page
-    .getByRole("heading", { name: "Received batches" })
-    .locator("xpath=../..");
+  const receivedBatchesSection = page.locator("#section-batches");
   const batchRow = receivedBatchesSection
     .getByRole("row")
     .filter({ hasText: batchNumber });
@@ -156,9 +154,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   await expect(medicineRow).toContainText("0");
 
   await openWorkspaceSection(page, /Stock Movements/);
-  const transactionHistorySection = page
-    .getByRole("heading", { name: "Stock transaction history" })
-    .locator("xpath=../..");
+  const transactionHistorySection = page.locator("#section-transactions");
   const issuedTransaction = transactionHistorySection
     .getByRole("row")
     .filter({ hasText: batchNumber })
@@ -236,9 +232,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   await page.getByRole("button", { name: "Create and receive" }).click();
 
   await openWorkspaceSection(page, /Purchase Orders/);
-  const purchaseHistorySection = page
-    .getByRole("heading", { name: "Purchase history" })
-    .locator("xpath=../..");
+  const purchaseHistorySection = page.locator("#section-purchases");
   const receivedPurchaseRow = purchaseHistorySection
     .getByRole("row")
     .filter({ hasText: alertMedicineName });
@@ -263,7 +257,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   const alertMessage = `${alertMedicineName} is at or below its reorder level`;
   const lowStockAlert = page.getByText(alertMessage, { exact: true });
   await expect(lowStockAlert).toBeVisible();
-  const alertRow = lowStockAlert.locator("xpath=../..");
+  const alertRow = lowStockAlert.locator("xpath=../../..");
   await alertRow.getByRole("button", { name: "Acknowledge" }).click();
   await expect(alertRow).toContainText("acknowledged");
   await expect(
