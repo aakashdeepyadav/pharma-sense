@@ -6,6 +6,7 @@ async function mockDashboardApi(
   includeReplenishment = false,
   includeSecondMedicinePage = false,
   failPurchaseReceive = false,
+  includeAlerts = false,
 ) {
   let review: {
     decision: "APPROVED" | "DISMISSED";
@@ -319,6 +320,23 @@ async function mockDashboardApi(
           topIssuedMedicines: [],
         },
       };
+    } else if (pathname.endsWith("/alerts")) {
+      response = {
+        success: true,
+        data: includeAlerts
+          ? [
+              {
+                id: 1,
+                medicineId: 1,
+                type: "LOW_STOCK",
+                severity: "warning",
+                status: "OPEN",
+                message: "QA medicine stock is below reorder threshold",
+                quantity: 0,
+              },
+            ]
+          : [],
+      };
     } else if (pathname.endsWith("/audit-logs")) {
       response = {
         success: true,
@@ -461,6 +479,10 @@ test("loads medicines beyond the first API page", async ({ page }) => {
   await mockDashboardApi(page, "Admin", false, true);
   await signIn(page);
 
+  await page
+    .getByRole("navigation", { name: "Workspace navigation" })
+    .getByRole("button", { name: /Formulary Catalog/ })
+    .click();
   await expect(
     page.getByRole("cell", { name: "Second page medicine", exact: true }),
   ).toBeVisible();
@@ -486,7 +508,10 @@ test("saves a purchase draft and receives it from purchase history", async ({
   await page.getByLabel("Expiry date").nth(1).fill("2035-01-01");
   await page.getByRole("button", { name: "Save as draft" }).click();
 
-  await page.getByText("Management and history", { exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Workspace navigation" })
+    .getByRole("button", { name: /Purchase Orders/ })
+    .click();
   const purchaseHistory = page
     .getByRole("heading", { name: "Purchase history" })
     .locator("xpath=../..");
@@ -513,7 +538,10 @@ test("keeps a failed immediate receipt as a recoverable draft", async ({
   await page.getByRole("button", { name: "Create and receive" }).click();
 
   await expect(page.getByText(/remains a draft; receive it from purchase history/)).toBeVisible();
-  await page.getByText("Management and history", { exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Workspace navigation" })
+    .getByRole("button", { name: /Purchase Orders/ })
+    .click();
   const purchaseHistory = page
     .getByRole("heading", { name: "Purchase history" })
     .locator("xpath=../..");
@@ -563,9 +591,15 @@ test("shows management and receiving actions to Admin", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: "Receive purchase" }),
   ).toBeVisible();
-  await page.getByText("Management and history", { exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Workspace navigation" })
+    .getByRole("button", { name: /Audit Trail/ })
+    .click();
   await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
-  await page.getByText("Management and history", { exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Workspace navigation" })
+    .getByRole("button", { name: /^Overview$/ })
+    .click();
   await page.getByRole("button", { name: "Account settings" }).click();
   await page
     .getByRole("region", { name: "Account settings" })
@@ -605,7 +639,10 @@ test("shows management and receiving actions to Admin", async ({ page }) => {
 test("lets Admin open the user form with available roles", async ({ page }) => {
   await mockDashboardApi(page, "Admin");
   await signIn(page);
-  await page.getByText("Management and history", { exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Workspace navigation" })
+    .getByRole("button", { name: /User Management/ })
+    .click();
 
   await expect(page.getByRole("heading", { name: "User access" })).toBeVisible();
   await expect(page.getByText("admin@pharmasense.local")).toBeVisible();
@@ -622,6 +659,7 @@ test("shows medicine and receiving actions to Pharmacist", async ({ page }) => {
   await mockDashboardApi(page, "Pharmacist");
   await signIn(page);
 
+  await expect(page.getByText("Clinical & Dispensing Read/Write")).toBeVisible();
   await expect(page.getByRole("button", { name: "+ Category" })).toBeVisible();
   await expect(
     page.getByRole("button", { name: "+ Add Medicine" }),
@@ -631,7 +669,16 @@ test("shows medicine and receiving actions to Pharmacist", async ({ page }) => {
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "+ Supplier" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "+ User" })).toHaveCount(0);
-  await page.getByText("Management and history", { exact: true }).click();
+  const nav = page.getByRole("navigation", { name: "Workspace navigation" });
+  await nav.getByRole("button", { name: /Formulary Catalog/ }).click();
+  await expect(
+    page.locator("#section-medicines").getByRole("columnheader", { name: "Actions" }),
+  ).toBeVisible();
+  await nav.getByRole("button", { name: /Suppliers/ }).click();
+  await expect(
+    page.locator("#section-suppliers").getByRole("columnheader", { name: "Actions" }),
+  ).toHaveCount(0);
+  await expect(nav.getByRole("button", { name: /Audit Trail/ })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Audit log" })).toHaveCount(0);
 });
 
@@ -639,23 +686,30 @@ test("shows supplier and audit tools to Inventory Manager", async ({ page }) => 
   await mockDashboardApi(page, "Inventory Manager");
   await signIn(page);
 
+  await expect(page.getByText("Supply Chain & Audit Read/Write")).toBeVisible();
   await expect(page.getByRole("button", { name: "+ Supplier" })).toBeVisible();
   await expect(page.getByRole("button", { name: "+ User" })).toHaveCount(0);
   await expect(
     page.getByRole("button", { name: "Receive purchase" }),
   ).toBeVisible();
-  await page.getByText("Management and history", { exact: true }).click();
+  const nav = page.getByRole("navigation", { name: "Workspace navigation" });
+  await nav.getByRole("button", { name: /Suppliers/ }).click();
+  await expect(
+    page.locator("#section-suppliers").getByRole("columnheader", { name: "Actions" }),
+  ).toBeVisible();
+  await nav.getByRole("button", { name: /Audit Trail/ }).click();
   await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
 });
 
 test("hides management and receiving actions from Staff", async ({ page }) => {
-  await mockDashboardApi(page, "Staff");
+  await mockDashboardApi(page, "Staff", true, false, false, true);
   await signIn(page);
 
   await expect(
     page.getByRole("heading", { name: "Inventory command center" }),
   ).toBeVisible();
-  await expect(page.getByText("Staff", { exact: true })).toBeVisible();
+  await expect(page.getByRole("banner").getByText("Staff", { exact: true })).toBeVisible();
+  await expect(page.getByText("Stock Issue & Alerts Only")).toBeVisible();
   await expect(page.getByRole("button", { name: "+ Supplier" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "+ User" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "+ Category" })).toHaveCount(0);
@@ -665,27 +719,61 @@ test("hides management and receiving actions from Staff", async ({ page }) => {
   await expect(
     page.getByRole("button", { name: "Receive purchase" }),
   ).toHaveCount(0);
-  await page.getByText("Management and history", { exact: true }).click();
+  await expect(page.getByRole("button", { name: "Acknowledge" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
+  const nav = page.getByRole("navigation", { name: "Workspace navigation" });
+  await nav.getByRole("button", { name: /Formulary Catalog/ }).click();
+  await expect(
+    page.locator("#section-medicines").getByRole("columnheader", { name: "Actions" }),
+  ).toHaveCount(0);
+  await nav.getByRole("button", { name: /Batches & Expiry/ }).click();
   const batchRow = page.getByRole("row").filter({ hasText: "QA-BATCH-1" });
   await expect(batchRow.getByRole("button", { name: "Issue" })).toBeVisible();
   await expect(batchRow.getByRole("button", { name: "Adjust" })).toBeVisible();
+  await expect(nav.getByRole("button", { name: /Audit Trail/ })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Audit log" })).toHaveCount(0);
 });
 
 test("provides read-only reporting access to Management", async ({ page }) => {
-  await mockDashboardApi(page, "Management");
+  await mockDashboardApi(page, "Management", true, false, false, true);
   await signIn(page);
 
-  await expect(page.getByText("Management", { exact: true })).toBeVisible();
+  await expect(page.getByRole("banner").getByText("Management", { exact: true })).toBeVisible();
+  await expect(page.getByText("Read-Only Reporting")).toBeVisible();
+  await expect(page.getByText("01 · Operations & Triage")).toBeVisible();
+  await expect(page.getByText("02 · Demand Intelligence & ML")).toBeVisible();
   await expect(page.getByRole("button", { name: "+ Supplier" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "+ User" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "+ Category" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "+ Add Medicine" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Receive purchase" })).toHaveCount(0);
-  await page.getByText("Management and history", { exact: true }).click();
+  await expect(page.getByRole("button", { name: "Acknowledge" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
+  const nav = page.getByRole("navigation", { name: "Workspace navigation" });
+  await nav.getByRole("button", { name: /Formulary Catalog/ }).click();
+  await expect(page.getByText("03 · Formulary Catalog")).toBeVisible();
+  await expect(
+    page.locator("#section-medicines").getByRole("columnheader", { name: "Actions" }),
+  ).toHaveCount(0);
+  await nav.getByRole("button", { name: /Categories/ }).click();
+  await expect(page.getByText("04 · Ledger & Administration")).toBeVisible();
+  await expect(
+    page.locator("#section-categories").getByRole("columnheader", { name: "Actions" }),
+  ).toHaveCount(0);
+  await nav.getByRole("button", { name: /Suppliers/ }).click();
+  await expect(
+    page.locator("#section-suppliers").getByRole("columnheader", { name: "Actions" }),
+  ).toHaveCount(0);
+  await nav.getByRole("button", { name: /Batches & Expiry/ }).click();
+  await expect(
+    page.locator("#section-batches").getByRole("columnheader", { name: "Actions" }),
+  ).toHaveCount(0);
   const batchRow = page.getByRole("row").filter({ hasText: "QA-BATCH-1" });
   await expect(batchRow.getByRole("button", { name: "Issue" })).toHaveCount(0);
   await expect(batchRow.getByRole("button", { name: "Adjust" })).toHaveCount(0);
+  await expect(nav.getByRole("button", { name: /Audit Trail/ })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "Audit log" })).toHaveCount(0);
 });
 
@@ -695,7 +783,10 @@ test("keeps dashboard and audit controls usable on narrow screens", async ({
   await mockDashboardApi(page, "Admin");
   await page.setViewportSize({ width: 320, height: 900 });
   await signIn(page);
-  await page.getByText("Management and history", { exact: true }).click();
+  await page
+    .getByRole("navigation", { name: "Workspace navigation" })
+    .getByRole("button", { name: /Audit Trail/ })
+    .click();
 
   const auditControls = [
     page.getByRole("searchbox", { name: "Search audit log" }),
@@ -762,6 +853,10 @@ test("renders LightGBM next-day and 7-day horizon forecasts with evaluation metr
   await signIn(page);
 
   await expect(page.getByText(/LightGBM 7d: 4\.50\/day/)).toBeVisible();
+  await page
+    .getByRole("navigation", { name: "Workspace navigation" })
+    .getByRole("button", { name: /ML & Analytics/ })
+    .click();
   await expect(page.getByText("Operational Model Evaluation")).toBeVisible();
   await expect(page.getByText(/lightgbm_l1_tuned/).first()).toBeVisible();
   await expect(page.getByText("(lightgbm_l1_tuned)")).toBeVisible();
@@ -775,4 +870,64 @@ test("renders LightGBM next-day and 7-day horizon forecasts with evaluation metr
 
   await page.getByRole("button", { name: "Retrain Python ML model" }).click();
   await expect(page.getByText(/Retrained lightgbm_l1_tuned \(operational\)/)).toBeVisible();
+});
+
+test("navigates across all dashboard sections, shortcuts, and scanner dialog with role-scoped controls", async ({
+  page,
+}) => {
+  await mockDashboardApi(page, "Admin", true, false, false, true);
+  await signIn(page);
+
+  await page.keyboard.press("Control+k");
+  await expect(
+    page.getByPlaceholder("Search catalog (Cmd+K)..."),
+  ).toBeFocused();
+
+  await page.getByRole("button", { name: /Scan Barcode/ }).click();
+  const scannerDialog = page.getByRole("dialog", {
+    name: "Scan barcode or QR code",
+  });
+  await expect(scannerDialog).toBeVisible();
+  await scannerDialog.getByRole("button", { name: "Close" }).click();
+  await expect(scannerDialog).toHaveCount(0);
+
+  const nav = page.getByRole("navigation", { name: "Workspace navigation" });
+  await nav.getByRole("button", { name: /ML & Analytics/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "Forecast baseline" }),
+  ).toBeVisible();
+
+  await nav.getByRole("button", { name: /Batches & Expiry/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "Received batches" }),
+  ).toBeVisible();
+
+  await nav.getByRole("button", { name: /Audit Trail/ }).click();
+  await expect(page.getByRole("heading", { name: "Audit log" })).toBeVisible();
+
+  await nav.getByRole("button", { name: /User Management/ }).click();
+  await expect(page.getByRole("heading", { name: "User access" })).toBeVisible();
+  await nav.getByRole("button", { name: /ML & Analytics/ }).click();
+  await expect(page.getByRole("button", { name: "Retrain Python ML model" })).toBeVisible();
+
+  for (const [roleName, expectAuditNav] of [
+    ["Pharmacist", false],
+    ["Inventory Manager", true],
+    ["Staff", false],
+    ["Management", false],
+  ] as const) {
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await mockDashboardApi(page, roleName, true, false, false, true);
+    await signIn(page);
+    const roleNav = page.getByRole("navigation", { name: "Workspace navigation" });
+    await expect(roleNav.getByRole("button", { name: /Audit Trail/ })).toHaveCount(
+      expectAuditNav ? 1 : 0,
+    );
+    await expect(roleNav.getByRole("button", { name: /User Management/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Retrain Python ML model" })).toHaveCount(0);
+    await roleNav.getByRole("button", { name: /Stock Movements/ }).click();
+    await expect(
+      page.getByRole("heading", { name: "Stock transaction history" }),
+    ).toBeVisible();
+  }
 });
