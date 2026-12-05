@@ -566,6 +566,284 @@ function readStoredSession(): Session | null {
   }
 }
 
+type DonutSegment = {
+  label: string;
+  value: number;
+  color: string;
+};
+
+/**
+ * Compact SVG ring donut chart with proportional segment strokes and legend.
+ */
+function DonutRing({
+  segments,
+  centerValue,
+  centerLabel,
+}: {
+  segments: DonutSegment[];
+  centerValue: string;
+  centerLabel: string;
+}) {
+  const radius = 36;
+  const circumference = 2 * Math.PI * radius;
+  const total = segments.reduce((sum, seg) => sum + Math.max(0, seg.value), 0);
+  let cumulative = 0;
+
+  return (
+    <div className="flex flex-col sm:flex-row sm:items-center gap-4 min-w-0">
+      <svg
+        viewBox="0 0 100 100"
+        className="w-24 h-24 shrink-0 self-center sm:self-auto"
+        role="img"
+        aria-label={`${centerLabel}: ${centerValue}`}
+      >
+        <circle
+          cx="50"
+          cy="50"
+          r={radius}
+          fill="none"
+          stroke="#e2e8f0"
+          strokeWidth="12"
+        />
+        {total > 0 &&
+          segments
+            .filter((seg) => seg.value > 0)
+            .map((seg) => {
+              const fraction = seg.value / total;
+              const segLen = fraction * circumference;
+              const offset = -cumulative * circumference;
+              cumulative += fraction;
+              return (
+                <circle
+                  key={seg.label}
+                  cx="50"
+                  cy="50"
+                  r={radius}
+                  fill="none"
+                  stroke={seg.color}
+                  strokeWidth="12"
+                  strokeDasharray={`${segLen} ${circumference}`}
+                  strokeDashoffset={offset}
+                  transform="rotate(-90 50 50)"
+                />
+              );
+            })}
+        <text
+          x="50"
+          y="48"
+          textAnchor="middle"
+          className="fill-slate-900 font-bold"
+          style={{ fontSize: "16px", fontVariantNumeric: "tabular-nums" }}
+        >
+          {centerValue}
+        </text>
+        <text
+          x="50"
+          y="62"
+          textAnchor="middle"
+          className="fill-slate-500 uppercase"
+          style={{ fontSize: "7.5px", letterSpacing: "0.08em" }}
+        >
+          {centerLabel}
+        </text>
+      </svg>
+
+      <div className="flex-1 min-w-0 space-y-1.5">
+        {segments.map((seg) => {
+          const pct = total > 0 ? Math.round((seg.value / total) * 100) : 0;
+          return (
+            <div
+              key={seg.label}
+              className="flex items-center justify-between gap-2 text-xs"
+            >
+              <span className="flex items-center gap-2 text-slate-600 min-w-0">
+                <span
+                  className="w-2.5 h-2.5 rounded-full shrink-0"
+                  style={{ backgroundColor: seg.color }}
+                />
+                <span className="truncate font-medium">{seg.label}</span>
+              </span>
+              <span className="tabular-nums text-slate-800 font-semibold shrink-0">
+                {seg.value} <span className="text-slate-400 font-normal">({pct}%)</span>
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Dual-series SVG trajectory chart comparing LightGBM predictions against 7-day moving average baseline.
+ */
+function ForecastTrajectoryChart({
+  points,
+}: {
+  points: { dateLabel: string; ml?: number; baseline: number }[];
+}) {
+  if (points.length === 0) return null;
+
+  const width = 620;
+  const height = 190;
+  const padLeft = 40;
+  const padRight = 18;
+  const padTop = 18;
+  const padBottom = 30;
+  const innerW = width - padLeft - padRight;
+  const innerH = height - padTop - padBottom;
+
+  const allValues = points.flatMap((p) =>
+    p.ml != null ? [p.baseline, p.ml] : [p.baseline],
+  );
+  const maxVal = Math.max(1, ...allValues) * 1.15;
+
+  const xForIndex = (idx: number) =>
+    points.length === 1
+      ? padLeft + innerW / 2
+      : padLeft + (idx / (points.length - 1)) * innerW;
+  const yForValue = (val: number) =>
+    padTop + innerH - Math.min(1, Math.max(0, val / maxVal)) * innerH;
+
+  const baselineCoords = points.map((p, i) => ({ x: xForIndex(i), y: yForValue(p.baseline), v: p.baseline }));
+  const baselinePath = baselineCoords
+    .map((pt, i) => `${i === 0 ? "M" : "L"}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
+    .join(" ");
+  const baselineArea =
+    baselineCoords.length > 1
+      ? `${baselinePath} L${baselineCoords[baselineCoords.length - 1].x.toFixed(1)},${(padTop + innerH).toFixed(1)} L${baselineCoords[0].x.toFixed(1)},${(padTop + innerH).toFixed(1)} Z`
+      : "";
+
+  const mlCoords = points
+    .map((p, i) => (p.ml != null ? { x: xForIndex(i), y: yForValue(p.ml), v: p.ml } : null))
+    .filter((pt): pt is { x: number; y: number; v: number } => pt !== null);
+  const mlPath = mlCoords
+    .map((pt, i) => `${i === 0 ? "M" : "L"}${pt.x.toFixed(1)},${pt.y.toFixed(1)}`)
+    .join(" ");
+
+  const ticks = [0, 0.5, 1].map((frac) => ({
+    val: (maxVal * frac).toFixed(1),
+    y: padTop + innerH - frac * innerH,
+  }));
+
+  return (
+    <div className="mb-4 rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs">
+        <span className="font-semibold text-slate-700">Demand Horizon Trajectory</span>
+        <div className="flex items-center gap-3">
+          {mlCoords.length > 0 && (
+            <span className="flex items-center gap-1.5 text-indigo-700 font-medium">
+              <span className="w-2.5 h-2.5 rounded-full bg-indigo-600" />
+              LightGBM ML
+            </span>
+          )}
+          <span className="flex items-center gap-1.5 text-teal-700 font-medium">
+            <span className="w-2.5 h-2.5 rounded-full bg-teal-600" />
+            Moving Avg Baseline
+          </span>
+        </div>
+      </div>
+
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="w-full h-auto block overflow-visible"
+        role="img"
+        aria-label="Forecast comparison chart showing LightGBM ML vs moving average baseline"
+      >
+        {ticks.map((t) => (
+          <g key={t.val}>
+            <line
+              x1={padLeft}
+              y1={t.y}
+              x2={width - padRight}
+              y2={t.y}
+              stroke="#e2e8f0"
+              strokeDasharray="3 3"
+            />
+            <text
+              x={padLeft - 6}
+              y={t.y + 3.5}
+              textAnchor="end"
+              className="fill-slate-400"
+              style={{ fontSize: "10px", fontVariantNumeric: "tabular-nums" }}
+            >
+              {t.val}
+            </text>
+          </g>
+        ))}
+
+        {baselineArea && (
+          <path d={baselineArea} fill="rgba(15, 118, 110, 0.08)" />
+        )}
+        {baselineCoords.length > 1 && (
+          <path
+            d={baselinePath}
+            fill="none"
+            stroke="#0f766e"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+        {mlCoords.length > 1 && (
+          <path
+            d={mlPath}
+            fill="none"
+            stroke="#4f46e5"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        )}
+
+        {baselineCoords.map((pt, i) => (
+          <circle
+            key={`base-${i}`}
+            cx={pt.x}
+            cy={pt.y}
+            r="3.5"
+            fill="#ffffff"
+            stroke="#0f766e"
+            strokeWidth="2"
+          />
+        ))}
+        {mlCoords.map((pt, i) => (
+          <circle
+            key={`ml-${i}`}
+            cx={pt.x}
+            cy={pt.y}
+            r="4"
+            fill="#4f46e5"
+            stroke="#ffffff"
+            strokeWidth="1.5"
+          />
+        ))}
+
+        {points.map((pt, i) => {
+          const showLabel =
+            points.length <= 8 ||
+            i === 0 ||
+            i === points.length - 1 ||
+            i % Math.ceil(points.length / 6) === 0;
+          if (!showLabel) return null;
+          return (
+            <text
+              key={`lbl-${pt.dateLabel}-${i}`}
+              x={xForIndex(i)}
+              y={height - 8}
+              textAnchor="middle"
+              className="fill-slate-500"
+              style={{ fontSize: "10px", fontVariantNumeric: "tabular-nums" }}
+            >
+              {pt.dateLabel}
+            </text>
+          );
+        })}
+      </svg>
+    </div>
+  );
+}
+
 const roleThemeMap: Record<
   string,
   { tone: string; accent: string; description: string; workspace: string; priorities: string[]; accessLabel: string }
@@ -4425,41 +4703,163 @@ function App() {
       </div>
       )}
 
-      {isOverview && (
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200/70 bg-indigo-50/45 px-4 py-2.5 text-xs text-slate-600">
-          <div className="flex flex-wrap items-center gap-3">
-            <span className="font-semibold text-slate-500">01 · Operations &amp; Triage</span>
-            <span className="text-slate-300">|</span>
-            <span className="font-semibold text-slate-500">02 · Demand Intelligence &amp; ML:</span>
-            <span>{queuedRiskCount} risk SKUs</span>
-            <span>·</span>
-            <span>{forecastMl?.metrics?.model ?? "Baseline ready"}</span>
+      {isOverview && (() => {
+        const highRisk = forecastRisk.filter((r) => r.riskLevel === "HIGH").length;
+        const mediumRisk = forecastRisk.filter((r) => r.riskLevel === "MEDIUM").length;
+        const lowRisk = forecastRisk.filter((r) => r.riskLevel === "LOW").length;
+        const totalRisk = Math.max(1, highRisk + mediumRisk + lowRisk);
+        const availUnits = Math.max(0, report?.totalUnits ?? 0);
+        const issuedUnits = Math.max(0, report?.issuedUnits ?? 0);
+        const totalFlow = Math.max(1, availUnits + issuedUnits);
+        const topMini = (report?.topIssuedMedicines ?? []).slice(0, 4);
+        const topMiniMax = Math.max(1, ...topMini.map((m) => m.quantityIssued));
+
+        return (
+        <section aria-label="Overview Analytics Bar" className="mt-5 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200/70 bg-indigo-50/45 px-4 py-2.5 text-xs text-slate-600">
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="font-semibold text-slate-500">01 · Operations &amp; Triage</span>
+              <span className="text-slate-300">|</span>
+              <span className="font-semibold text-slate-500">02 · Demand Intelligence &amp; ML:</span>
+              <span>{queuedRiskCount} risk SKUs</span>
+              <span>·</span>
+              <span>{forecastMl?.metrics?.model ?? "Baseline ready"}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => navigateToSection("section-forecast")}
+                className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Demand Forecast
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateToSection("section-analytics")}
+                className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                ML &amp; Analytics
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateToSection("section-medicines")}
+                className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+              >
+                Formulary Catalog
+              </button>
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => navigateToSection("section-forecast")}
-              className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-            >
-              Demand Forecast
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateToSection("section-analytics")}
-              className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-            >
-              ML &amp; Analytics
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateToSection("section-medicines")}
-              className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-            >
-              Formulary Catalog
-            </button>
+
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Stock Mix &amp; Flow
+                </p>
+                <span className="text-xs font-semibold text-teal-700 tabular-nums">
+                  {availUnits.toLocaleString()} on hand
+                </span>
+              </div>
+              <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden flex">
+                <div
+                  style={{ width: `${Math.round((availUnits / totalFlow) * 100)}%` }}
+                  className="bg-teal-600"
+                  title="Units available"
+                />
+                <div
+                  style={{ width: `${Math.round((issuedUnits / totalFlow) * 100)}%` }}
+                  className="bg-sky-500"
+                  title="Units issued"
+                />
+              </div>
+              <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-500">
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-teal-600" />
+                  Available ({availUnits.toLocaleString()})
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="w-2 h-2 rounded-full bg-sky-500" />
+                  Issued ({issuedUnits.toLocaleString()})
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Stockout Risk Spectrum
+                </p>
+                <span className="text-xs font-semibold text-rose-700 tabular-nums">
+                  {highRisk} High · {mediumRisk} Med
+                </span>
+              </div>
+              <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden flex">
+                <div
+                  style={{ width: `${Math.round((highRisk / totalRisk) * 100)}%` }}
+                  className="bg-rose-500"
+                />
+                <div
+                  style={{ width: `${Math.round((mediumRisk / totalRisk) * 100)}%` }}
+                  className="bg-amber-400"
+                />
+                <div
+                  style={{ width: `${Math.round((lowRisk / totalRisk) * 100)}%` }}
+                  className="bg-emerald-500"
+                />
+              </div>
+              <div className="mt-2.5 flex items-center justify-between text-[11px] text-slate-500">
+                <span className="flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-rose-500" />
+                  High {highRisk}
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-amber-400" />
+                  Watch {mediumRisk}
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="w-2 h-2 rounded-full bg-emerald-500" />
+                  Healthy {lowRisk}
+                </span>
+              </div>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+              <div className="flex items-center justify-between gap-2 mb-2">
+                <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
+                  Top Dispensary SKUs
+                </p>
+                <span className="text-[11px] font-medium text-indigo-700">
+                  {forecastMl?.available ? "ML Active" : "Run-rate"}
+                </span>
+              </div>
+              {topMini.length === 0 ? (
+                <p className="text-xs text-slate-400 py-1">Awaiting stock issue volume</p>
+              ) : (
+                <div className="grid grid-cols-4 gap-2 items-end h-11 pt-1">
+                  {topMini.map((item) => {
+                    const barPct = Math.max(18, Math.round((item.quantityIssued / topMiniMax) * 100));
+                    return (
+                      <div key={item.medicineId} className="flex flex-col items-center gap-1 h-full justify-end min-w-0">
+                        <div className="w-full flex items-end justify-center flex-1 bg-slate-100 rounded-sm overflow-hidden">
+                          <div
+                            style={{ height: `${barPct}%` }}
+                            className="w-full bg-teal-600 rounded-t-sm"
+                            title={`${item.medicineName}: ${item.quantityIssued} units`}
+                          />
+                        </div>
+                        <span className="text-[10px] text-slate-600 truncate w-full text-center">
+                          {item.medicineName}
+                        </span>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        </section>
+        );
+      })()}
 
       {/* Section 02: Demand Risk & LightGBM Forecasting */}
       {showOnly("section-forecast", "section-analytics") && (
@@ -4516,7 +4916,87 @@ function App() {
             (a, b) => priorityRank[a.riskLevel] - priorityRank[b.riskLevel],
           );
           const visibleRisk = showAllForecastRisk ? sortedRisk : sortedRisk.slice(0, 6);
+          const riskCounts = {
+            HIGH: forecastRisk.filter((r) => r.riskLevel === "HIGH").length,
+            MEDIUM: forecastRisk.filter((r) => r.riskLevel === "MEDIUM").length,
+            LOW: forecastRisk.filter((r) => r.riskLevel === "LOW").length,
+            INSUFFICIENT_DATA: forecastRisk.filter((r) => r.riskLevel === "INSUFFICIENT_DATA").length,
+          };
+          const runwayItems = sortedRisk
+            .filter((r) => r.coverDays !== null)
+            .slice(0, 5);
+          const maxCover = Math.max(14, ...runwayItems.map((r) => r.coverDays ?? 0));
+
           return (
+          <div>
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 px-5 pt-5">
+              <div className="lg:col-span-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-3">
+                  Risk tier distribution
+                </h3>
+                <DonutRing
+                  centerValue={`${forecastRisk.length}`}
+                  centerLabel="SKUs"
+                  segments={[
+                    { label: "High risk (<7d cover)", value: riskCounts.HIGH, color: "#ef4444" },
+                    { label: "Medium watchlist", value: riskCounts.MEDIUM, color: "#f59e0b" },
+                    { label: "Healthy coverage", value: riskCounts.LOW, color: "#10b981" },
+                    ...(riskCounts.INSUFFICIENT_DATA > 0
+                      ? [{ label: "Insufficient history", value: riskCounts.INSUFFICIENT_DATA, color: "#94a3b8" }]
+                      : []),
+                  ]}
+                />
+              </div>
+
+              <div className="lg:col-span-7 rounded-xl border border-slate-200 bg-slate-50 p-4">
+                <div className="flex items-center justify-between gap-2 mb-3">
+                  <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-600">
+                    Stock cover runway (days)
+                  </h3>
+                  <span className="text-[11px] font-medium text-slate-500">
+                    7-day critical safety buffer
+                  </span>
+                </div>
+                {runwayItems.length === 0 ? (
+                  <p className="text-xs text-slate-500 py-4">No active cover-day runway estimates available.</p>
+                ) : (
+                  <div className="space-y-2.5">
+                    {runwayItems.map((item) => {
+                      const days = item.coverDays ?? 0;
+                      const barPct = Math.min(100, Math.round((days / maxCover) * 100));
+                      const barColor =
+                        item.riskLevel === "HIGH"
+                          ? "bg-rose-500"
+                          : item.riskLevel === "MEDIUM"
+                            ? "bg-amber-500"
+                            : "bg-emerald-500";
+                      return (
+                        <div key={`runway-${item.medicineId}`} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-medium text-slate-800 truncate">{item.medicineName}</span>
+                            <span className="tabular-nums font-semibold text-slate-700 shrink-0 ml-2">
+                              {days.toFixed(1)}d
+                            </span>
+                          </div>
+                          <div className="relative h-2 w-full rounded-full bg-slate-200 overflow-hidden">
+                            <div
+                              style={{ width: `${Math.max(4, barPct)}%` }}
+                              className={`h-full rounded-full ${barColor}`}
+                            />
+                            <div
+                              style={{ left: `${Math.round((7 / maxCover) * 100)}%` }}
+                              className="absolute inset-y-0 w-0.5 bg-slate-700/60"
+                              title="7-day critical threshold"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
           <div className="grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-3 max-h-[420px] overflow-y-auto">
             {visibleRisk.map((item) => {
               const riskTone = {
@@ -4590,6 +5070,7 @@ function App() {
                 </div>
               );
             })}
+          </div>
           </div>
           );
         })()}
@@ -4732,51 +5213,96 @@ function App() {
               </div>
             </div>
 
-            <div className="mt-6 bg-slate-50 rounded-xl border border-slate-200 p-6 shadow-xs">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="font-bold text-slate-900">
-                  Most issued medicines
-                </h3>
-                <span className="text-xs text-teal-700">High Turnover Dispensary Queue</span>
-              </div>
-              {report.topIssuedMedicines.length === 0 ? (
-                <p className="text-slate-500 text-sm">
-                  No stock-out activity has been recorded yet.
-                </p>
-              ) : (() => {
-                const maxIssued = Math.max(1, ...report.topIssuedMedicines.map(m => m.quantityIssued));
-                return (
-                <div className="space-y-3">
-                  {report.topIssuedMedicines.map((medicine, idx) => {
-                    const pct = Math.round((medicine.quantityIssued / maxIssued) * 100);
-                    return (
-                    <div
-                      key={medicine.medicineId}
-                      className="p-3 rounded-lg bg-slate-50 border border-slate-200 hover:border-slate-200 transition"
-                    >
-                      <div className="flex items-center justify-between text-sm mb-1.5">
-                        <div className="flex items-center gap-2">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
-                            #{idx + 1}
-                          </span>
-                          <span className="font-medium text-slate-900">
-                            {medicine.medicineName}
+            <div className="mt-6 grid gap-5 lg:grid-cols-2">
+              <div className="bg-slate-50 rounded-xl border border-slate-200 p-5 sm:p-6 shadow-xs">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="font-bold text-slate-900">
+                    Most issued medicines
+                  </h3>
+                  <span className="text-xs text-teal-700">High Turnover Dispensary Queue</span>
+                </div>
+                {report.topIssuedMedicines.length === 0 ? (
+                  <p className="text-slate-500 text-sm">
+                    No stock-out activity has been recorded yet.
+                  </p>
+                ) : (() => {
+                  const maxIssued = Math.max(1, ...report.topIssuedMedicines.map(m => m.quantityIssued));
+                  return (
+                  <div className="space-y-2.5">
+                    {report.topIssuedMedicines.map((medicine, idx) => {
+                      const pct = Math.round((medicine.quantityIssued / maxIssued) * 100);
+                      return (
+                      <div
+                        key={medicine.medicineId}
+                        className="p-3 rounded-lg bg-white border border-slate-200 transition"
+                      >
+                        <div className="flex items-center justify-between text-sm mb-1.5">
+                          <div className="flex items-center gap-2">
+                            <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
+                              #{idx + 1}
+                            </span>
+                            <span className="font-medium text-slate-900">
+                              {medicine.medicineName}
+                            </span>
+                          </div>
+                          <span className="text-slate-600 text-xs tabular-nums">
+                            {medicine.quantityIssued} units issued
                           </span>
                         </div>
-                        <span className="text-slate-600 text-xs tabular-nums">
-                          {medicine.quantityIssued} units issued
-                        </span>
+                        <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                          <div
+                            style={{ width: `${pct}%` }}
+                            className="h-full rounded-full bg-teal-600 transition-all"
+                          />
+                        </div>
                       </div>
-                      <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
-                        <div
-                          style={{ width: `${pct}%` }}
-                          className="h-full rounded-full bg-teal-600 transition-all"
-                        />
-                      </div>
-                    </div>
-                  );})}
+                    );})}
+                  </div>
+                );})()}
+              </div>
+
+              <div className="bg-slate-50 rounded-xl border border-slate-200 p-5 sm:p-6 shadow-xs">
+                <div className="flex items-center justify-between mb-4">
+                  <h3 className="font-bold text-slate-900">
+                    Category stock distribution
+                  </h3>
+                  <span className="text-xs text-slate-500">Units on hand by therapeutic class</span>
                 </div>
-              );})()}
+                {(() => {
+                  const palette = ["#0f766e", "#0284c7", "#6366f1", "#d97706", "#059669"];
+                  const categoryTotals = categories.map((cat, idx) => {
+                    const units = medicines
+                      .filter((m) => m.categoryId === cat.id)
+                      .reduce(
+                        (sum, m) =>
+                          sum + m.batches.reduce((bSum, b) => bSum + Math.max(0, b.quantity), 0),
+                        0,
+                      );
+                    return {
+                      label: cat.name,
+                      value: units,
+                      color: palette[idx % palette.length],
+                    };
+                  });
+                  const totalUnits = categoryTotals.reduce((sum, c) => sum + c.value, 0);
+                  if (categoryTotals.length === 0 || totalUnits === 0) {
+                    return (
+                      <p className="text-slate-500 text-sm">
+                        Add categories and receive batches to visualize inventory mix.
+                      </p>
+                    );
+                  }
+                  return (
+                    <div className="rounded-xl border border-slate-200 bg-white p-4">
+                      <DonutRing
+                        centerValue={totalUnits.toLocaleString()}
+                        centerLabel="Units"
+                        segments={categoryTotals}
+                      />
+                    </div>
+                  );
+                })()}
+              </div>
             </div>
 
             <div className="mt-6 bg-slate-50 rounded-xl border border-slate-200 p-6 shadow-xs">
@@ -4906,28 +5432,41 @@ function App() {
                           <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-3">
                             Rolling CV model benchmark
                           </h4>
-                          <div className="space-y-1.5">
-                            {forecastMl.metrics.model_selection!.comparison.slice(0, 5).map((entry) => {
-                              const isSelected = entry.model === forecastMl.metrics!.model;
-                              return (
-                                <div
-                                  key={entry.model}
-                                  className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs ${
-                                    isSelected
-                                      ? "bg-teal-50 border border-teal-200 text-teal-800 font-semibold"
-                                      : "bg-slate-50 border border-slate-200/80 text-slate-700"
-                                  }`}
-                                >
-                                  <span className="font-medium truncate">
-                                    {entry.model}
-                                    {isSelected && " (active)"}
-                                  </span>
-                                  <span className="tabular-nums text-slate-600 shrink-0 ml-2">
-                                    MAE {entry.mean_mae.toFixed(3)} · RMSE {entry.mean_rmse.toFixed(3)}
-                                  </span>
-                                </div>
-                              );
-                            })}
+                          <div className="space-y-2">
+                            {(() => {
+                              const entries = forecastMl.metrics.model_selection!.comparison.slice(0, 5);
+                              const maxMae = Math.max(0.01, ...entries.map((e) => e.mean_mae));
+                              return entries.map((entry) => {
+                                const isSelected = entry.model === forecastMl.metrics!.model;
+                                const barPct = Math.max(10, Math.round((entry.mean_mae / maxMae) * 100));
+                                return (
+                                  <div
+                                    key={entry.model}
+                                    className={`rounded-lg px-2.5 py-2 text-xs ${
+                                      isSelected
+                                        ? "bg-teal-50 border border-teal-200 text-teal-800 font-semibold"
+                                        : "bg-slate-50 border border-slate-200/80 text-slate-700"
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2 mb-1">
+                                      <span className="font-medium truncate">
+                                        {entry.model}
+                                        {isSelected && " (active)"}
+                                      </span>
+                                      <span className="tabular-nums text-slate-600 shrink-0">
+                                        MAE {entry.mean_mae.toFixed(3)} · RMSE {entry.mean_rmse.toFixed(3)}
+                                      </span>
+                                    </div>
+                                    <div className="h-1.5 w-full rounded-full bg-white border border-slate-200/70 overflow-hidden">
+                                      <div
+                                        style={{ width: `${barPct}%` }}
+                                        className={`h-full rounded-full ${isSelected ? "bg-teal-600" : "bg-slate-400"}`}
+                                      />
+                                    </div>
+                                  </div>
+                                );
+                              });
+                            })()}
                           </div>
                         </div>
                       )}
@@ -5058,6 +5597,22 @@ function App() {
                       <span>Next {forecastBaseline.forecast.length} day forecast</span>
                       <span className="text-xs text-slate-500">LightGBM ML vs 7-day moving average</span>
                     </h4>
+                    <ForecastTrajectoryChart
+                      points={forecastBaseline.forecast.map((point, index) => {
+                        const mlPoint =
+                          selectedLightGbmForecast?.status === "READY"
+                            ? selectedLightGbmForecast.horizonForecast?.[index]
+                            : undefined;
+                        return {
+                          dateLabel: new Date(mlPoint?.date ?? point.date).toLocaleDateString(
+                            undefined,
+                            { month: "short", day: "numeric" },
+                          ),
+                          baseline: Number(point.predictedQuantity ?? 0),
+                          ml: mlPoint?.predictedQuantity,
+                        };
+                      })}
+                    />
                     <div className="space-y-2">
                       {forecastBaseline.forecast.map((point, index) => {
                         const mlPoint = selectedLightGbmForecast?.status === "READY"
