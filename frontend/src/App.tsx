@@ -584,9 +584,15 @@ function DonutRing({
   centerValue: string;
   centerLabel: string;
 }) {
+  const [activeLabel, setActiveLabel] = useState<string | null>(null);
   const radius = 36;
   const circumference = 2 * Math.PI * radius;
   const total = segments.reduce((sum, seg) => sum + Math.max(0, seg.value), 0);
+  const activeSegment = segments.find((seg) => seg.label === activeLabel) ?? null;
+  const displayValue = activeSegment ? `${activeSegment.value}` : centerValue;
+  const displaySub = activeSegment
+    ? `${total > 0 ? Math.round((activeSegment.value / total) * 100) : 0}%`
+    : centerLabel;
   let cumulative = 0;
 
   return (
@@ -613,6 +619,7 @@ function DonutRing({
               const segLen = fraction * circumference;
               const offset = -cumulative * circumference;
               cumulative += fraction;
+              const dimmed = activeLabel !== null && activeLabel !== seg.label;
               return (
                 <circle
                   key={seg.label}
@@ -621,10 +628,20 @@ function DonutRing({
                   r={radius}
                   fill="none"
                   stroke={seg.color}
-                  strokeWidth="12"
+                  strokeWidth={activeLabel === seg.label ? "14" : "12"}
                   strokeDasharray={`${segLen} ${circumference}`}
                   strokeDashoffset={offset}
                   transform="rotate(-90 50 50)"
+                  style={{
+                    opacity: dimmed ? 0.35 : 1,
+                    transition: "opacity 140ms ease, stroke-width 140ms ease",
+                    cursor: "pointer",
+                  }}
+                  onMouseEnter={() => setActiveLabel(seg.label)}
+                  onMouseLeave={() => setActiveLabel(null)}
+                  onClick={() =>
+                    setActiveLabel((prev) => (prev === seg.label ? null : seg.label))
+                  }
                 />
               );
             })}
@@ -635,7 +652,7 @@ function DonutRing({
           className="fill-slate-900 font-bold"
           style={{ fontSize: "16px", fontVariantNumeric: "tabular-nums" }}
         >
-          {centerValue}
+          {displayValue}
         </text>
         <text
           x="50"
@@ -644,17 +661,26 @@ function DonutRing({
           className="fill-slate-500 uppercase"
           style={{ fontSize: "7.5px", letterSpacing: "0.08em" }}
         >
-          {centerLabel}
+          {displaySub}
         </text>
       </svg>
 
       <div className="flex-1 min-w-0 space-y-1.5">
         {segments.map((seg) => {
           const pct = total > 0 ? Math.round((seg.value / total) * 100) : 0;
+          const isFocused = activeLabel === seg.label;
           return (
-            <div
+            <button
               key={seg.label}
-              className="flex items-center justify-between gap-2 text-xs"
+              type="button"
+              onMouseEnter={() => setActiveLabel(seg.label)}
+              onMouseLeave={() => setActiveLabel(null)}
+              onClick={() =>
+                setActiveLabel((prev) => (prev === seg.label ? null : seg.label))
+              }
+              className={`!min-h-0 !p-1 w-full flex items-center justify-between gap-2 rounded-md text-xs transition ${
+                isFocused ? "bg-slate-100" : "hover:bg-slate-50"
+              }`}
             >
               <span className="flex items-center gap-2 text-slate-600 min-w-0">
                 <span
@@ -666,7 +692,7 @@ function DonutRing({
               <span className="tabular-nums text-slate-800 font-semibold shrink-0">
                 {seg.value} <span className="text-slate-400 font-normal">({pct}%)</span>
               </span>
-            </div>
+            </button>
           );
         })}
       </div>
@@ -682,6 +708,7 @@ function ForecastTrajectoryChart({
 }: {
   points: { dateLabel: string; ml?: number; baseline: number }[];
 }) {
+  const [activeIndex, setActiveIndex] = useState<number | null>(null);
   if (points.length === 0) return null;
 
   const width = 620;
@@ -725,11 +752,24 @@ function ForecastTrajectoryChart({
     val: (maxVal * frac).toFixed(1),
     y: padTop + innerH - frac * innerH,
   }));
+  const inspected = activeIndex != null ? points[activeIndex] ?? null : null;
 
   return (
     <div className="mb-4 rounded-xl border border-slate-200 bg-white p-3.5 sm:p-4">
       <div className="flex flex-wrap items-center justify-between gap-2 mb-2 text-xs">
-        <span className="font-semibold text-slate-700">Demand Horizon Trajectory</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-semibold text-slate-700">Demand Horizon Trajectory</span>
+          {inspected && (
+            <span className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] font-medium text-slate-700 tabular-nums">
+              <span>{inspected.dateLabel}</span>
+              <span className="text-slate-300">·</span>
+              {inspected.ml != null && (
+                <span className="text-indigo-700">ML {inspected.ml.toFixed(2)}</span>
+              )}
+              <span className="text-teal-700">Base {inspected.baseline.toFixed(2)}</span>
+            </span>
+          )}
+        </div>
         <div className="flex items-center gap-3">
           {mlCoords.length > 0 && (
             <span className="flex items-center gap-1.5 text-indigo-700 font-medium">
@@ -749,6 +789,7 @@ function ForecastTrajectoryChart({
         className="w-full h-auto block overflow-visible"
         role="img"
         aria-label="Forecast comparison chart showing LightGBM ML vs moving average baseline"
+        onMouseLeave={() => setActiveIndex(null)}
       >
         {ticks.map((t) => (
           <g key={t.val}>
@@ -771,6 +812,17 @@ function ForecastTrajectoryChart({
             </text>
           </g>
         ))}
+
+        {activeIndex != null && baselineCoords[activeIndex] && (
+          <line
+            x1={baselineCoords[activeIndex].x}
+            y1={padTop}
+            x2={baselineCoords[activeIndex].x}
+            y2={padTop + innerH}
+            stroke="#94a3b8"
+            strokeDasharray="2 2"
+          />
+        )}
 
         {baselineArea && (
           <path d={baselineArea} fill="rgba(15, 118, 110, 0.08)" />
@@ -801,7 +853,7 @@ function ForecastTrajectoryChart({
             key={`base-${i}`}
             cx={pt.x}
             cy={pt.y}
-            r="3.5"
+            r={activeIndex === i ? "5" : "3.5"}
             fill="#ffffff"
             stroke="#0f766e"
             strokeWidth="2"
@@ -812,10 +864,22 @@ function ForecastTrajectoryChart({
             key={`ml-${i}`}
             cx={pt.x}
             cy={pt.y}
-            r="4"
+            r={activeIndex === i ? "5.5" : "4"}
             fill="#4f46e5"
             stroke="#ffffff"
             strokeWidth="1.5"
+          />
+        ))}
+        {baselineCoords.map((pt, i) => (
+          <circle
+            key={`hit-${i}`}
+            cx={pt.x}
+            cy={pt.y}
+            r="16"
+            fill="transparent"
+            style={{ cursor: "pointer" }}
+            onMouseEnter={() => setActiveIndex(i)}
+            onClick={() => setActiveIndex((prev) => (prev === i ? null : i))}
           />
         ))}
 
@@ -1022,6 +1086,8 @@ function App() {
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [transactions, setTransactions] = useState<StockTransaction[]>([]);
   const [alerts, setAlerts] = useState<InventoryAlert[]>([]);
+  const [alertSeverityFilter, setAlertSeverityFilter] = useState<"all" | "critical" | "warning">("all");
+  const [batchExpiryFilter, setBatchExpiryFilter] = useState<"all" | "attention">("all");
   const [report, setReport] = useState<ReportSummary | null>(null);
   const [adminStatistics, setAdminStatistics] = useState<AdminStatistics | null>(null);
   const [forecastRisk, setForecastRisk] = useState<ForecastRisk[]>([]);
@@ -4503,9 +4569,29 @@ function App() {
               View all ({alerts.length})
             </button>
           ) : alerts.length > 0 ? (
-            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
-              {alerts.length} Action Required
-            </span>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {(["all", "critical", "warning"] as const).map((level) => {
+                const count =
+                  level === "all"
+                    ? alerts.length
+                    : alerts.filter((a) => a.severity === level).length;
+                const active = alertSeverityFilter === level;
+                return (
+                  <button
+                    key={level}
+                    type="button"
+                    onClick={() => setAlertSeverityFilter(level)}
+                    className={`!min-h-0 !px-2 !py-1 rounded-md border text-[11px] font-semibold capitalize whitespace-nowrap transition ${
+                      active
+                        ? "border-rose-300 bg-white text-rose-700 shadow-2xs"
+                        : "border-transparent bg-rose-100/70 text-slate-600 hover:bg-white"
+                    }`}
+                  >
+                    {level} ({count})
+                  </button>
+                );
+              })}
+            </div>
           ) : null}
         </div>
         {alerts.length === 0 ? (
@@ -4518,7 +4604,12 @@ function App() {
           </div>
         ) : (
           <div className={`divide-y divide-slate-100 ${!isOverview ? "max-h-[540px] overflow-y-auto" : ""}`}>
-            {(isOverview ? alerts.slice(0, 5) : alerts).map((alert) => {
+            {(isOverview
+              ? alerts.slice(0, 5)
+              : alerts.filter(
+                  (a) => alertSeverityFilter === "all" || a.severity === alertSeverityFilter,
+                )
+            ).map((alert) => {
               const badgeTone =
                 alert.severity === "critical"
                   ? "bg-rose-50 text-rose-700 border-rose-200"
@@ -4751,14 +4842,18 @@ function App() {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-teal-200">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Stock Mix &amp; Flow
                 </p>
-                <span className="text-xs font-semibold text-teal-700 tabular-nums">
-                  {availUnits.toLocaleString()} on hand
-                </span>
+                <button
+                  type="button"
+                  onClick={() => navigateToSection("section-analytics")}
+                  className="!min-h-0 !p-0 text-xs font-semibold text-teal-700 hover:text-teal-800 tabular-nums"
+                >
+                  {availUnits.toLocaleString()} on hand →
+                </button>
               </div>
               <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden flex">
                 <div
@@ -4784,14 +4879,18 @@ function App() {
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-rose-200">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Stockout Risk Spectrum
                 </p>
-                <span className="text-xs font-semibold text-rose-700 tabular-nums">
-                  {highRisk} High · {mediumRisk} Med
-                </span>
+                <button
+                  type="button"
+                  onClick={() => navigateToSection("section-forecast")}
+                  className="!min-h-0 !p-0 text-xs font-semibold text-rose-700 hover:text-rose-800 tabular-nums"
+                >
+                  {highRisk} High · {mediumRisk} Med →
+                </button>
               </div>
               <div className="h-2.5 w-full rounded-full bg-slate-100 overflow-hidden flex">
                 <div
@@ -4823,14 +4922,18 @@ function App() {
               </div>
             </div>
 
-            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs">
+            <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs transition hover:border-indigo-200">
               <div className="flex items-center justify-between gap-2 mb-2">
                 <p className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                   Top Dispensary SKUs
                 </p>
-                <span className="text-[11px] font-medium text-indigo-700">
-                  {forecastMl?.available ? "ML Active" : "Run-rate"}
-                </span>
+                <button
+                  type="button"
+                  onClick={() => navigateToSection("section-medicines")}
+                  className="!min-h-0 !p-0 text-[11px] font-semibold text-indigo-700 hover:text-indigo-800"
+                >
+                  {forecastMl?.available ? "ML Active →" : "Catalog →"}
+                </button>
               </div>
               {topMini.length === 0 ? (
                 <p className="text-xs text-slate-400 py-1">Awaiting stock issue volume</p>
@@ -6099,15 +6202,56 @@ function App() {
           </section>
           )}
 
-          {showOnly("section-batches") && (
+          {showOnly("section-batches") && (() => {
+          const attentionBatchesCount = batches.filter((b) => {
+            const diffDays = (new Date(b.expiryDate).getTime() - Date.now()) / 86_400_000;
+            return isExpiryDatePast(b.expiryDate) || diffDays <= 30;
+          }).length;
+          const visibleBatches =
+            batchExpiryFilter === "attention"
+              ? batches.filter((b) => {
+                  const diffDays = (new Date(b.expiryDate).getTime() - Date.now()) / 86_400_000;
+                  return isExpiryDatePast(b.expiryDate) || diffDays <= 30;
+                })
+              : batches;
+
+          return (
           <section id="section-batches" className="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden ">
-            <div className="p-6 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
-              <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-                Received batches
-              </h2>
-              <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-600">
-                {batches.length}
-              </span>
+            <div className="p-6 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5">
+                <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+                  Received batches
+                </h2>
+                <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                  {visibleBatches.length}
+                </span>
+              </div>
+              {batches.length > 0 && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setBatchExpiryFilter("all")}
+                    className={`!min-h-0 !px-2.5 !py-1 rounded-md border text-xs font-medium ${
+                      batchExpiryFilter === "all"
+                        ? "border-teal-300 bg-teal-50 text-teal-700"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    All ({batches.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBatchExpiryFilter("attention")}
+                    className={`!min-h-0 !px-2.5 !py-1 rounded-md border text-xs font-medium ${
+                      batchExpiryFilter === "attention"
+                        ? "border-amber-300 bg-amber-50 text-amber-800"
+                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                    }`}
+                  >
+                    Expiring / Expired ({attentionBatchesCount})
+                  </button>
+                </div>
+              )}
             </div>
             <div className="overflow-x-auto overflow-y-auto max-h-[360px]">
               <table className="w-full text-left">
@@ -6122,17 +6266,24 @@ function App() {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
-                  {batches.length === 0 ? (
+                  {visibleBatches.length === 0 ? (
                     <tr>
                       <td
                         colSpan={canWriteStock ? 6 : 5}
                         className="px-6 py-8 text-center text-slate-500"
                       >
-                        No batches have been received yet.
+                        {batches.length === 0
+                          ? "No batches have been received yet."
+                          : "No expired or expiring batches found."}
                       </td>
                     </tr>
                   ) : (
-                    batches.map((batch) => (
+                    visibleBatches.map((batch) => {
+                      const expired = isExpiryDatePast(batch.expiryDate);
+                      const daysUntilExpiry =
+                        (new Date(batch.expiryDate).getTime() - Date.now()) / 86_400_000;
+                      const expiringSoon = !expired && daysUntilExpiry <= 30;
+                      return (
                       <tr key={batch.id} className="hover:bg-slate-50 transition">
                         <td className="px-6 py-4 font-semibold text-slate-900">
                           {batch.batchNumber}
@@ -6144,10 +6295,24 @@ function App() {
                           {batch.supplier.name}
                         </td>
                         <td className="px-6 py-4 text-slate-600 text-sm">
-                          <span className={isExpiryDatePast(batch.expiryDate) ? "text-rose-600 font-semibold" : ""}>
-                            {new Date(batch.expiryDate).toLocaleDateString()}
-                            {isExpiryDatePast(batch.expiryDate) && " (expired)"}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className={expired ? "text-rose-600 font-semibold" : ""}>
+                              {new Date(batch.expiryDate).toLocaleDateString()}
+                            </span>
+                            {expired ? (
+                              <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+                                Expired
+                              </span>
+                            ) : expiringSoon ? (
+                              <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">
+                                Expiring soon
+                              </span>
+                            ) : (
+                              <span className="rounded px-1.5 py-0.5 text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                Valid
+                              </span>
+                            )}
+                          </div>
                         </td>
                         <td className="px-6 py-4 text-slate-600 text-sm text-right tabular-nums">
                           {batch.quantity}
@@ -6157,7 +6322,7 @@ function App() {
                             <button
                               type="button"
                               onClick={() => openStockForm(batch, "OUT")}
-                              disabled={isExpiryDatePast(batch.expiryDate)}
+                              disabled={expired}
                               className="mr-3 font-medium text-teal-700 hover:text-teal-700 disabled:cursor-not-allowed disabled:opacity-40"
                             >
                               Issue
@@ -6172,13 +6337,13 @@ function App() {
                           </td>
                         )}
                       </tr>
-                    ))
+                    );})
                   )}
                 </tbody>
               </table>
             </div>
           </section>
-          )}
+          );})()}
 
           {showOnly("section-transactions") && (
           <section id="section-transactions" className="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden ">
@@ -6225,7 +6390,17 @@ function App() {
                           {transaction.batch.batchNumber}
                         </td>
                         <td className="px-6 py-4 text-slate-600 text-sm">
-                          {transaction.type}
+                          <span
+                            className={`inline-flex rounded px-2 py-0.5 text-[11px] font-semibold border ${
+                              transaction.type === "IN"
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : transaction.type === "OUT"
+                                  ? "bg-sky-50 text-sky-700 border-sky-200"
+                                  : "bg-amber-50 text-amber-700 border-amber-200"
+                            }`}
+                          >
+                            {transaction.type}
+                          </span>
                         </td>
                         <td className="px-6 py-4 text-slate-600 text-sm tabular-nums">
                           {transaction.quantity}

@@ -35,10 +35,19 @@
 - Review read-only replenishment suggestions based on stock and recent demand.
 - Share approval or dismissal decisions with reviewer attribution and audit history. A recommendation never creates a purchase or changes stock by itself.
 
+### Dashboard layout, analytics charts, and mobile support
+
+- Navigate dedicated single-section views (`Workspace → Overview`, `01 · Operations`, `02 · Intelligence`, `03 · Catalog`, and `04 · Ledger & Admin`) via a fixed `244px` desktop sidebar or sticky swipeable phone tab bar.
+- Monitor visual SVG analytics across screens without third-party charting bloat:
+  - **Overview Analytics Bar:** Stock Mix & Flow segmented bar, Stockout Risk Spectrum bar, and Top Dispensary SKUs column mini-chart.
+  - **Demand Forecast (`02 · Intelligence`):** Risk-tier distribution ring donut and Stock Cover Runway bars against a 7-day critical buffer line.
+  - **ML & Analytics (`02 · Intelligence`):** Last-30-day movement ratio bar, Category Stock Distribution donut, Top Signal Drivers, Rolling CV benchmark MAE comparison bars, and a dual-series **LightGBM ML vs 7-day Moving Average** forecast trajectory chart.
+- Operate comfortably on phones (`320px+`) with a 2-column Bento KPI deck (`>= 375px`), swipeable quick actions, sticky dialog action bars, `16px` mobile form inputs (preventing Safari auto-zoom), and integrated barcode scanning (`Cmd/Ctrl+B`) + quick catalog search (`Cmd/Ctrl+K`).
+
 ### Accounts and access
 
 - Authenticate with JWTs and enforce user roles on the API.
-- Support Admin, Inventory Manager, Pharmacist, and Staff accounts.
+- Support Admin, Inventory Manager, Pharmacist, Staff, and read-only Management oversight accounts (managed by Admins under `04 · Ledger & Admin → User Management`).
 - Manage accounts, roles, password resets, and account activation.
 - Require authenticator MFA in production, with encrypted secrets, replay protection, single-use recovery codes, and audited administrator recovery.
 
@@ -256,7 +265,7 @@ render.yaml              Render API and database Blueprint
 - [Release, recovery, and rollback checklist](docs/RELEASE_CHECKLIST.md)
 - [Production sign-off](docs/PRODUCTION_SIGNOFF.md)
 - [Forecasting plan](docs/ML_FORECASTING_PLAN.md), [data contract](research/data/DATA_CONTRACT.md), and [governance workflow](docs/ML_GOVERNANCE_WORKFLOW.md)
-- [Frontend accessibility validation](docs/FRONTEND_UX_VALIDATION.md)
+- [Frontend workspace guide](frontend/README.md) and [Frontend UX & accessibility validation](docs/FRONTEND_UX_VALIDATION.md)
 
 ## Contribution workflow
 

@@ -1,33 +1,42 @@
-# Frontend UX Validation
+# Frontend UX & Accessibility Validation
 
-Date: 2026-10-04 | Branch: `master`
+Date: 2026-12-06 | Branch: `feat/clinical-ledger-light-ui`
 
-## Change
+## Summary of UI Architecture & Changes
 
-Added responsive and keyboard browser checks for the admin audit controls at 320px and 768px, and for the medicine form. The audit check verifies visibility, viewport bounds, no page-level horizontal overflow, and keyboard order from search through Search and Export CSV. The medicine form is now a named modal dialog: focus enters the first field, Tab wraps at the dialog boundaries, Escape closes it, and focus returns to the opener. Fixtures include an audit row and category so the tested actions are enabled.
+The frontend implements a strictly light-mode **Clinical Ledger** design system (`#f8fafc` cool-slate canvas, `#ffffff` surfaces, `1px solid #e2e8f0` hairlines, `#0f766e` clinical teal actions, semantic pastel Bento KPI cards) with true single-section navigation, zero-dependency SVG analytics visualizations, and full phone support:
 
-The sign-in screen now uses compact product identity and restrained feature rows; the dashboard shell uses tighter spacing, subtle borders, and flatter surfaces. Manual visual review covered 1440px desktop and 390px phone widths.
+1. **Fixed Sidebar & Section Switching (`Workspace navigation`)**
+   - Replaced stacked scroll-spy navigation and the legacy `Management and history` disclosure panel with grouped sidebar views (`Workspace → Overview`, `01 · Operations`, `02 · Intelligence`, `03 · Catalog`, and `04 · Ledger & Admin`) plus inline `← Overview / <Section>` breadcrumbs on dedicated views.
+2. **Analytics Bar, SVG Diagrams & Trajectory Charts**
+   - Added `DonutRing` and `ForecastTrajectoryChart` components in `frontend/src/App.tsx`:
+     - **Overview Analytics Bar:** Stock Mix & Flow segmented bar, Stockout Risk Spectrum bar, and Top Dispensary SKUs vertical mini-bars.
+     - **Demand Forecast:** Risk Tier Distribution donut chart and Stock Cover Runway horizontal bars with a 7-day critical safety buffer indicator.
+     - **ML & Analytics:** Category Stock Distribution donut alongside Most Issued Medicines bars, scaled Rolling CV MAE benchmark bars, and a dual-series **LightGBM ML vs Moving Avg Baseline** trajectory chart.
+3. **Mobile / Phone Ergonomics & Modal Behavior**
+   - Verified across `390×844` (touch phone) and `320×640` / `320×900` viewports with zero page-level horizontal overflow (`scrollWidth <= innerWidth`) across all 13 workspace sections and modals.
+   - Added sticky modal action footers on long forms (`Add medicine` uses `100dvh`-safe sizing), `16px` mobile form typography on `< 640px` to prevent iOS Safari focus zoom, 2-column Bento KPI deck (`>= 375px`), swipeable quick actions, compact mobile table cell padding, and auto-centering active mobile nav tabs.
+4. **Keyboard & Screen Reader Accessibility**
+   - Named modal dialogs (`role="dialog"`, `aria-modal="true"`, `aria-labelledby`), initial focus entry, circular `Tab` / `Shift+Tab` focus trapping, `Escape` dismissal returning focus to the opener, global shortcuts (`Cmd/Ctrl+K` catalog search, `Cmd/Ctrl+B` scanner dialog), and explicit `aria-label` attributes (`Scan Barcode`, `Workspace navigation`, `Section breadcrumb`, `Add a new user`).
 
-## Validation
+## Validation Evidence
 
-- `npm run lint` passed.
-- `npm run build` passed.
-- `npm run test:e2e` passed: 9 tests, including login, role visibility, admin user form, responsive dashboard controls, and medicine-dialog keyboard behavior.
-- Vite started at `http://127.0.0.1:4173/`.
-- The live workflow in `frontend/e2e-live/inventory-workflow.spec.ts` covers medicine creation, purchase receiving, stock issue, alert acknowledgement, and role-limited controls through the real API. It passed locally against an isolated disposable PostgreSQL database on 2026-10-20; the temporary database was removed afterward. CI also defines an isolated database run with ephemeral credentials.
+- **`npm run lint` (`oxlint`):** Passed with 0 warnings and 0 errors across 8 files (`frontend/`).
+- **`npm run build` (`tsc -b && vite build`):** Passed cleanly with strict TypeScript compilation.
+- **`npm run test:e2e` (`playwright test`):** Passed **19 / 19 tests** in `frontend/e2e/auth.spec.ts` covering:
+  - Credential error handling, TOTP MFA enrollment with recovery codes, and MFA sign-in challenges.
+  - Role-based UI scoping (`Admin`, `Pharmacist`, `Inventory Manager`, `Staff`, and read-only `Management`).
+  - Narrow-screen checks (`320px` and `768px`) verifying zero horizontal overflow and keyboard tab order across `Audit Trail` controls (`Search audit log` -> `Search` -> `Export CSV`).
+  - Keyboard-ready `Add medicine` dialog trapping and `Escape` behavior.
+  - LightGBM next-day and 7-day horizon prediction rendering alongside evaluation metrics.
+  - Sidebar section switching across all workspace groups (`01 · Operations`, `02 · Intelligence`, `03 · Catalog`, `04 · Ledger & Admin`) and header barcode scanner dialog.
+- **Visual & Phone Audit:** Inspected rendered Playwright Chromium captures at `1366×820` (desktop), `390×844` (mobile touch), and `320×640` across Sign-In, Overview, Replenishment Queue, Demand Forecast, ML & Analytics, Formulary Catalog, Purchase Orders, Batches, User Management, and `Add medicine` modal.
+- **Live PostgreSQL E2E (`frontend/e2e-live/inventory-workflow.spec.ts`):** Updated sidebar section helpers (`openWorkspaceSection`) to match the current navigation structure cleanly without backend, Prisma schema, or API contract changes.
 
-## Impact
+## Manual Verification Walkthrough
 
-- No backend, API, schema, or migration changes.
-- No production security behavior changed; the addition is browser-test fixture and coverage only.
-- `VITE_API_URL` usage is unchanged.
-
-## Demo Script
-
-1. Start the database, backend, and frontend using the repository Quick Start.
-2. Sign in as the seeded Admin, create a medicine, and receive a purchase for it.
-3. Issue stock, then acknowledge its low-stock alert.
-4. Open Management and history and verify the audit record; repeat sign-in as Staff to verify management actions are hidden.
-5. Open Add Medicine using the keyboard, check dialog focus and Escape dismissal, then open Management and history and use Tab through audit search and its available actions at a narrow width.
-
-The live API steps above require a working local PostgreSQL/Docker setup; the committed live browser workflow is the automated evidence for those steps.
+1. Start PostgreSQL, backend, and frontend (`npm run dev` in `backend/` and `frontend/`).
+2. Sign in as the seeded `Admin`, review the KPI cards, Overview Analytics Bar, Alerts, and Replenishment table.
+3. Open **02 · Intelligence → Demand Forecast** and **ML & Analytics** via the sidebar to inspect risk donut/runway bars, category stock distribution, and the LightGBM vs Moving Average trajectory chart.
+4. Create a medicine (`+ Add Medicine` or keyboard focus + `Escape` check), receive a purchase/batch, and issue stock.
+5. Open **04 · Ledger & Admin → Audit Trail**, verify the recorded audit entry, test `Tab` focus across search and **Export CSV** on a `320px–390px` viewport, and sign in as `Staff` or `Management` to confirm role-scoped controls.
