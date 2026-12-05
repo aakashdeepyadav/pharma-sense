@@ -452,9 +452,17 @@ html, body {
   margin-bottom: 20px;
 }
 
+@media (min-width: 375px) {
+  .dashboard-metric-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+}
+
 @media (min-width: 768px) {
   .dashboard-metric-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
   }
 }
 
@@ -466,19 +474,29 @@ html, body {
 
 .dashboard-metric-grid > div {
   position: relative;
-  padding: 16px 18px;
+  padding: 14px 16px;
   border-radius: 12px;
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   transition: border-color 140ms ease, background-color 140ms ease;
 }
 
 .dashboard-metric-grid .metric-value {
-  font-size: 28px;
+  font-size: 24px;
   font-weight: 700;
   line-height: 1.15;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.025em;
   color: #0f172a;
+}
+
+@media (min-width: 768px) {
+  .dashboard-metric-grid > div {
+    padding: 16px 18px;
+  }
+
+  .dashboard-metric-grid .metric-value {
+    font-size: 28px;
+  }
 }
 
 .dashboard-metric-grid .metric-caption {
@@ -793,6 +811,13 @@ html, body {
 .scan-code-button:hover {
   background: #f8fafc;
   border-color: #94a3b8;
+}
+
+.scan-code-button--compact {
+  min-height: 24px !important;
+  padding: 2px 8px;
+  font-size: 11px;
+  line-height: 1.2;
 }
 
 /* ==========================================================================
