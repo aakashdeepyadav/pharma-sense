@@ -814,6 +814,18 @@ function App() {
   const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
   const [activeNavTab, setActiveNavTab] = useState<string>("all");
   const topCatalogSearchRef = useRef<HTMLInputElement>(null);
+  const sidebarNavRef = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    const activeButton = sidebarNavRef.current?.querySelector(".sidebar-nav-item.active");
+    if (activeButton && typeof (activeButton as HTMLElement).scrollIntoView === "function") {
+      (activeButton as HTMLElement).scrollIntoView({
+        behavior: "smooth",
+        inline: "center",
+        block: "nearest",
+      });
+    }
+  }, [activeNavTab]);
 
   useEffect(() => {
     const handleGlobalShortcuts = (event: KeyboardEvent) => {
@@ -2480,26 +2492,46 @@ function App() {
       <div className="dashboard-layout">
         <aside className="telemetry-sidebar">
           <div className="flex flex-col flex-1 min-h-0">
-            <div className="flex items-center gap-2.5 px-4 py-3.5 lg:border-b lg:border-slate-200 shrink-0">
-              <div className="auth-mark shrink-0">
-                <span />
-                <span />
-                <span />
+            <div className="flex items-center justify-between gap-2.5 px-1 py-1 lg:px-4 lg:py-3.5 lg:border-b lg:border-slate-200 shrink-0">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="auth-mark shrink-0">
+                  <span />
+                  <span />
+                  <span />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-slate-900 tracking-tight truncate">
+                    PharmaSense
+                  </p>
+                  <div className="flex items-center gap-1.5">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                    <span className="text-[11px] font-medium text-slate-500 truncate">
+                      Dispensary Active
+                    </span>
+                  </div>
+                </div>
               </div>
-              <div className="min-w-0">
-                <p className="text-sm font-bold text-slate-900 tracking-tight truncate">
-                  PharmaSense
-                </p>
-                <div className="flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                  <span className="text-[11px] font-medium text-slate-500 truncate">
-                    Dispensary Active
-                  </span>
+              <div className="lg:hidden flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 pl-1.5 pr-2.5 py-1 shrink-0 max-w-[48%]">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white border border-slate-200 text-[10px] font-semibold text-slate-700">
+                  {session.user.name
+                    .split(" ")
+                    .map((part) => part.charAt(0))
+                    .join("")
+                    .slice(0, 2)
+                    .toUpperCase()}
+                </span>
+                <div className="min-w-0 leading-tight">
+                  <p className="text-[11px] font-semibold text-slate-800 truncate">
+                    {session.user.name}
+                  </p>
+                  <p className="text-[10px] text-slate-500 truncate">
+                    {session.user.role}
+                  </p>
                 </div>
               </div>
             </div>
 
-            <nav aria-label="Workspace navigation" className="telemetry-sidebar-nav">
+            <nav ref={sidebarNavRef} aria-label="Workspace navigation" className="telemetry-sidebar-nav">
               {sidebarNavGroups.map((group) => (
                 <div key={group.group} className="contents lg:block">
                   <p className="telemetry-sidebar-group-label">{group.group}</p>
@@ -2619,6 +2651,7 @@ function App() {
             <button
               type="button"
               onClick={() => setBarcodeScannerOpen(true)}
+              aria-label="Scan Barcode"
               className="scan-code-button flex items-center gap-1.5 text-xs font-medium whitespace-nowrap"
               title="Scan Barcode (Cmd+B)"
             >
@@ -2629,8 +2662,9 @@ function App() {
                 <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
                 <line x1="7" y1="12" x2="17" y2="12" />
               </svg>
+              <span className="sm:hidden">Scan</span>
               <span className="hidden sm:inline">Scan Barcode</span>
-              <span className="text-[9px] font-mono px-1 rounded bg-slate-100 border border-slate-200 text-slate-500">⌘B</span>
+              <span className="hidden sm:inline text-[9px] font-mono px-1 rounded bg-slate-100 border border-slate-200 text-slate-500">⌘B</span>
             </button>
             <button
               onClick={() => setAccountSettingsOpen((isOpen) => !isOpen)}
@@ -3830,9 +3864,9 @@ function App() {
             aria-labelledby="medicine-form-title"
             aria-modal="true"
             role="dialog"
-            className="my-auto max-h-[calc(100vh-3rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
+            className="my-auto max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 pb-0 sm:p-6 sm:pb-0 shadow-xs"
           >
-            <div className="flex items-center justify-between mb-5 border-b border-slate-200 pb-4">
+            <div className="flex items-center justify-between mb-4 sm:mb-5 border-b border-slate-200 pb-3 sm:pb-4">
               <h2
                 id="medicine-form-title"
                 className="text-xl font-bold text-slate-900"
@@ -3982,7 +4016,7 @@ function App() {
                 onClose={() => setBarcodeScannerOpen(false)}
               />
             )}
-            <div className="flex justify-end gap-3 mt-6 pt-4 border-t border-slate-200">
+            <div className="sticky bottom-0 -mx-4 sm:-mx-6 mt-5 flex justify-end gap-3 border-t border-slate-200 bg-white px-4 sm:px-6 py-3.5 z-10">
               <button
                 type="button"
                 onClick={() => setFormOpen(false)}
@@ -4158,7 +4192,7 @@ function App() {
       <div className="mb-5 space-y-3">
         {!isOverview && (
           <div className="flex flex-wrap items-center justify-between gap-2 px-1">
-            <div className="flex items-center gap-3">
+            <div className="flex flex-col gap-0.5 sm:flex-row sm:items-center sm:gap-3">
               <span className="section-kicker">01 · Operations &amp; Triage</span>
               <h2 className="text-base font-semibold text-slate-900 tracking-tight">
                 Stock Alerts &amp; Replenishment Queue

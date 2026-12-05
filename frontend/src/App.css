@@ -318,8 +318,8 @@ html, body {
   width: 100%;
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 8px 12px;
   border-bottom: 1px solid #e2e8f0;
   background: #ffffff;
 }
@@ -661,7 +661,7 @@ html, body {
 
 /* Modal Dialogs */
 .dashboard-shell [role="dialog"] {
-  max-height: min(88vh, 780px);
+  max-height: min(92dvh, 780px);
   overflow-y: auto;
   border-radius: 12px;
   border: 1px solid #e2e8f0;
@@ -868,5 +868,36 @@ html, body {
 
   .auth-feature-list {
     grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 639px) {
+  .dashboard-shell thead th {
+    padding: 8px 10px;
+    font-size: 10.5px;
+  }
+
+  .dashboard-shell tbody td {
+    padding: 10px 10px;
+    font-size: 12.5px;
+  }
+
+  .auth-form-shell input,
+  .dashboard-shell input:not([type="checkbox"]):not([type="radio"]):not(.catalog-search-input),
+  .dashboard-shell select,
+  .dashboard-shell textarea {
+    font-size: 16px;
+    min-height: 40px;
+  }
+
+  .catalog-search-input {
+    min-height: 36px !important;
+    font-size: 14px !important;
+    padding: 6px 12px 6px 30px !important;
+  }
+
+  .dashboard-shell [role="dialog"] {
+    max-width: calc(100vw - 24px);
+    max-height: min(92dvh, 760px);
   }
 }
