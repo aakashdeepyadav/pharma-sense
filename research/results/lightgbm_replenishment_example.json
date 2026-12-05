@@ -1,7 +1,7 @@
 {
-  "status": "NO_ACTION",
-  "recommended_units": 0.0,
-  "projected_need": NaN,
+  "status": "REPLENISH",
+  "recommended_units": 176.87,
+  "projected_need": 171.87,
   "target_cover": 30.0,
   "current_stock": 25.0
 }

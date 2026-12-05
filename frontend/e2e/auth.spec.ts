@@ -88,12 +88,127 @@ async function mockDashboardApi(
                 targetDays: 14,
                 targetStock: 5,
                 recommendedUnits: 5,
+                mlPredictedDailyDemand: 4.5,
+                mlRecommendedUnits: 68,
                 status: "REPLENISH",
                 explanation: "Test recommendation",
                 review,
               },
             ]
           : [],
+      };
+    } else if (pathname.endsWith("/reports/forecast-ml/predictions")) {
+      response = {
+        success: true,
+        data: {
+          model: "lightgbm_l1_tuned",
+          trainingDataSource: "operational",
+          trainedAt: "2026-12-05T18:00:00.000Z",
+          inferenceDataSource: "recent_stock_out_transactions",
+          horizonDays: 7,
+          forecasts: [
+            {
+              medicineId: 1,
+              medicineName: "QA medicine",
+              forecastDate: "2026-12-06",
+              predictedQuantity: 4.75,
+              predictedAverageDailyDemand: 4.5,
+              horizonForecast: [
+                { date: "2026-12-06", predictedQuantity: 4.75 },
+                { date: "2026-12-07", predictedQuantity: 4.25 },
+                { date: "2026-12-08", predictedQuantity: 4.5 },
+                { date: "2026-12-09", predictedQuantity: 4.6 },
+                { date: "2026-12-10", predictedQuantity: 4.55 },
+                { date: "2026-12-11", predictedQuantity: 4.45 },
+                { date: "2026-12-12", predictedQuantity: 4.4 },
+              ],
+              status: "READY",
+              historyDays: 30,
+              demandDays: 30,
+            },
+          ],
+        },
+      };
+    } else if (pathname.endsWith("/reports/forecast-ml/retrain")) {
+      response = {
+        success: true,
+        data: {
+          model: "lightgbm_l1_tuned",
+          trainingDataSource: "operational",
+          trainedAt: "2026-12-06T01:00:00.000Z",
+          exportedOperational: true,
+          durationMs: 1420,
+          summary: {},
+        },
+      };
+    } else if (pathname.endsWith("/reports/forecast-ml")) {
+      response = {
+        success: true,
+        data: {
+          available: true,
+          metrics: {
+            model: "lightgbm_l1_tuned",
+            dataset: "research\\data\\operational_demand.csv",
+            data_source: "operational",
+            metrics: {
+              mae: 0.39,
+              rmse: 1.01,
+              baseline_naive_mae: 1.07,
+              baseline_moving_average_7_mae: 1.71,
+              train_rows: 15580,
+              test_rows: 3900,
+              top_feature_importance: [
+                { feature: "lag_1", importance: 940 },
+                { feature: "same_weekday_mean_4w", importance: 620 },
+              ],
+            },
+            model_selection: {
+              selected_model: "lightgbm_l1_tuned",
+              best_benchmark_model: "lightgbm_l1_tuned",
+              deployable_model: "lightgbm_l1_tuned",
+              comparison: [
+                { model: "lightgbm_l1_tuned", deployable: true, mean_mae: 0.408, mean_rmse: 1.074 },
+                { model: "extra_trees", deployable: false, mean_mae: 0.512, mean_rmse: 1.138 },
+              ],
+            },
+            data_profile: {
+              rows: 20080,
+              medicines: 20,
+              unique_days: 1004,
+              date_from: "2024-01-01T00:00:00+00:00",
+              date_to: "2026-09-30T00:00:00+00:00",
+            },
+            feature_names: ["day_of_week", "lag_1"],
+            notes: [],
+          },
+          replenishmentExample: null,
+        },
+      };
+    } else if (pathname.endsWith("/reports/forecast-baseline")) {
+      response = {
+        success: true,
+        data: {
+          medicineId: 1,
+          medicineName: "QA medicine",
+          model: "moving_average",
+          window: 7,
+          horizon: 7,
+          forecast: Array.from({ length: 7 }, (_, index) => ({
+            date: `2026-12-${String(6 + index).padStart(2, "0")}`,
+            predictedQuantity: 4.2,
+          })),
+          evaluation: {
+            mae: 1.1,
+            observations: 90,
+            readiness: {
+              totalDays: 90,
+              daysWithDemand: 60,
+              zeroDemandDays: 30,
+              observationRate: 0.67,
+              status: "READY_FOR_BASELINE",
+            },
+          },
+        },
       };
     } else if (pathname.endsWith("/auth/login")) {
       response = {
@@ -638,4 +753,26 @@ test("opens the medicine form as a named, keyboard-ready dialog", async ({
   await expect(
     page.getByRole("button", { name: "+ Add Medicine" }),
   ).toBeFocused();
+});
+
+test("renders LightGBM next-day and 7-day horizon forecasts with evaluation metrics", async ({
+  page,
+}) => {
+  await mockDashboardApi(page, "Admin", true);
+  await signIn(page);
+
+  await expect(page.getByText(/LightGBM 7d: 4\.50\/day/)).toBeVisible();
+  await expect(page.getByText("Operational Model Evaluation")).toBeVisible();
+  await expect(page.getByText(/lightgbm_l1_tuned/).first()).toBeVisible();
+  await expect(page.getByText("(lightgbm_l1_tuned)")).toBeVisible();
+  await expect(page.getByText("Top signal drivers")).toBeVisible();
+  await expect(page.getByText("same_weekday_mean_4w")).toBeVisible();
+  await expect(page.getByText("Rolling CV model benchmark")).toBeVisible();
+  await expect(page.getByText("extra_trees")).toBeVisible();
+  await expect(page.getByText(/4\.75 units/).first()).toBeVisible();
+  await expect(page.getByText(/7-day LightGBM average outlook:/)).toBeVisible();
+  await expect(page.getByText("ML: 4.75 units")).toBeVisible();
+
+  await page.getByRole("button", { name: "Retrain Python ML model" }).click();
+  await expect(page.getByText(/Retrained lightgbm_l1_tuned \(operational\)/)).toBeVisible();
 });

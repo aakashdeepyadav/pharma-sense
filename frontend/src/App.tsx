@@ -124,6 +124,8 @@ type ReplenishmentRecommendation = {
   currentUnits: number;
   reorderLevel: number;
   averageDailyDemand: number;
+  mlPredictedDailyDemand?: number | null;
+  mlRecommendedUnits?: number | null;
   targetDays: number;
   targetStock: number;
   recommendedUnits: number;
@@ -185,9 +187,28 @@ type ForecastMlData = {
       mae: number;
       rmse: number;
       baseline_naive_mae: number;
+      baseline_moving_average_7_mae?: number;
       train_rows: number;
       test_rows: number;
       top_feature_importance: { feature: string; importance: number }[];
+    };
+    model_selection?: {
+      selected_model: string;
+      best_benchmark_model: string;
+      deployable_model: string;
+      comparison: {
+        model: string;
+        deployable: boolean;
+        mean_mae: number;
+        mean_rmse: number;
+      }[];
+    };
+    data_profile?: {
+      rows: number;
+      medicines: number;
+      unique_days: number;
+      date_from: string;
+      date_to: string;
     };
     feature_names: string[];
     notes: string[];
@@ -206,11 +227,17 @@ type LightGbmPrediction = {
   trainingDataSource: "synthetic" | "operational";
   trainedAt: string;
   inferenceDataSource: string;
+  horizonDays?: number;
   forecasts: {
     medicineId: number;
     medicineName: string;
     forecastDate: string;
     predictedQuantity: number | null;
+    predictedAverageDailyDemand?: number | null;
+    horizonForecast?: {
+      date: string;
+      predictedQuantity: number;
+    }[];
     status: "READY" | "INSUFFICIENT_HISTORY";
     historyDays: number;
     demandDays: number;
@@ -612,6 +639,8 @@ function App() {
   const [forecastMl, setForecastMl] = useState<ForecastMlData | null>(null);
   const [lightGbmPrediction, setLightGbmPrediction] =
     useState<LightGbmPrediction | null>(null);
+  const [retrainingMl, setRetrainingMl] = useState(false);
+  const [mlRetrainMessage, setMlRetrainMessage] = useState("");
   const [replenishment, setReplenishment] = useState<
     ReplenishmentRecommendation[]
   >([]);
@@ -1723,6 +1752,85 @@ function App() {
     await refreshAuditLogs();
   };
 
+  const handleRetrainMlModel = async () => {
+    if (!session || session.user.role !== "Admin" || retrainingMl) return;
+    setRetrainingMl(true);
+    setMlRetrainMessage("");
+    try {
+      const headers = {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+      };
+      const response = await apiFetch("/api/v1/reports/forecast-ml/retrain", {
+        method: "POST",
+        headers,
+        body: JSON.stringify({ exportOperational: true }),
+      });
+      const result = (await response.json()) as {
+        success?: boolean;
+        data?: {
+          model: string;
+          trainingDataSource: string;
+          durationMs: number;
+        };
+        error?: string | ApiErrorPayload;
+      };
+      if (!response.ok || !result.success || !result.data) {
+        throw new Error(
+          extractErrorMessage(result.error, "Failed to retrain Python ML model."),
+        );
+      }
+
+      const authHeaders = { Authorization: `Bearer ${session.token}` };
+      const [mlRes, repRes, predRes] = await Promise.all([
+        apiFetch("/api/v1/reports/forecast-ml", { headers: authHeaders }),
+        apiFetch("/api/v1/reports/replenishment", { headers: authHeaders }),
+        effectiveForecastMedicineId !== null
+          ? apiFetch(
+              `/api/v1/reports/forecast-ml/predictions?medicineId=${effectiveForecastMedicineId}`,
+              { headers: authHeaders },
+            )
+          : Promise.resolve(null),
+      ]);
+
+      if (mlRes.ok) {
+        const mlJson = (await mlRes.json()) as {
+          success?: boolean;
+          data?: ForecastMlData;
+        };
+        if (mlJson.success && mlJson.data) setForecastMl(mlJson.data);
+      }
+      if (repRes.ok) {
+        const repJson = (await repRes.json()) as {
+          success?: boolean;
+          data?: ReplenishmentRecommendation[];
+        };
+        if (repJson.success && repJson.data) setReplenishment(repJson.data);
+      }
+      if (predRes && predRes.ok) {
+        const predJson = (await predRes.json()) as {
+          success?: boolean;
+          data?: LightGbmPrediction;
+        };
+        if (predJson.success && predJson.data) {
+          setLightGbmPrediction(predJson.data);
+        }
+      }
+
+      setMlRetrainMessage(
+        `Retrained ${result.data.model} (${result.data.trainingDataSource}) in ${(result.data.durationMs / 1000).toFixed(1)}s.`,
+      );
+    } catch (retrainError) {
+      setMlRetrainMessage(
+        retrainError instanceof Error
+          ? retrainError.message
+          : "Failed to retrain Python ML model.",
+      );
+    } finally {
+      setRetrainingMl(false);
+    }
+  };
+
   const handleLogout = async () => {
     try {
       if (session) {
@@ -1852,11 +1960,16 @@ function App() {
     }
   };
 
+  const defaultForecastMedicineId =
+    report?.topIssuedMedicines?.find((topItem) =>
+      medicines.some((medicine) => medicine.id === topItem.medicineId),
+    )?.medicineId ?? medicines[0]?.id ?? null;
+
   const effectiveForecastMedicineId =
     medicines.length > 0
       ? (medicines.some((medicine) => medicine.id === selectedForecastMedicineId)
           ? selectedForecastMedicineId
-          : medicines[0].id)
+          : defaultForecastMedicineId)
       : null;
   const selectedLightGbmForecast = lightGbmPrediction?.forecasts?.find(
     (forecast) => forecast.medicineId === effectiveForecastMedicineId,
@@ -4001,6 +4114,12 @@ function App() {
                     <p className="text-sm text-gray-500">
                       {item.currentUnits} available,{" "}
                       {item.averageDailyDemand.toFixed(2)} units/day average
+                      {item.mlPredictedDailyDemand != null && (
+                        <span className="ml-2 text-indigo-300">
+                          · LightGBM 7d: {item.mlPredictedDailyDemand.toFixed(2)}/day
+                          {item.mlRecommendedUnits != null ? ` (${item.mlRecommendedUnits} units)` : ""}
+                        </span>
+                      )}
                     </p>
                     <p className="text-xs text-gray-500 mt-1">
                       {item.explanation}
@@ -4273,27 +4392,51 @@ function App() {
                 <div>
                   <h3 className="font-bold text-white">Research model evaluation</h3>
                   <p className="mt-1 text-sm text-slate-400">
-                    Synthetic research data only. These metrics are not production forecasts.
+                    {forecastMl?.metrics?.data_source === "operational"
+                      ? "Operational demand evaluation (advisory model; governance sign-off required before autonomous use)."
+                      : "Synthetic research data only. These metrics are not production forecasts."}
                   </p>
                 </div>
-                {forecastMl?.available && (
-                  <span className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40 self-start sm:self-center">
-                    Research Model Evaluation
-                  </span>
-                )}
+                <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+                  {forecastMl?.available && (
+                    <span className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+                      {forecastMl.metrics?.data_source === "operational"
+                        ? "Operational Model Evaluation"
+                        : "Research Model Evaluation"}
+                    </span>
+                  )}
+                  {session.user.role === "Admin" && (
+                    <button
+                      type="button"
+                      onClick={() => void handleRetrainMlModel()}
+                      disabled={retrainingMl}
+                      className="rounded-lg border border-teal-500/40 bg-teal-500/15 px-3 py-1.5 text-xs font-semibold text-teal-200 transition hover:bg-teal-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      {retrainingMl ? "Retraining Python ML..." : "Retrain Python ML model"}
+                    </button>
+                  )}
+                </div>
               </div>
+              {mlRetrainMessage && (
+                <p className="mt-3 rounded-lg border border-indigo-500/30 bg-indigo-950/40 px-3 py-2 text-xs text-indigo-200">
+                  {mlRetrainMessage}
+                </p>
+              )}
               {!forecastMl?.available || !forecastMl.metrics ? (
                 <p className="mt-3 text-sm text-slate-400">
                   No evaluated research model is currently available.
                 </p>
               ) : (() => {
                 const mae = forecastMl.metrics.metrics.mae;
+                const rmse = forecastMl.metrics.metrics.rmse;
                 const baseline = forecastMl.metrics.metrics.baseline_naive_mae;
+                const ma7Mae = forecastMl.metrics.metrics.baseline_moving_average_7_mae;
                 const improvement = baseline > 0 ? (((baseline - mae) / baseline) * 100).toFixed(1) : "0.0";
+                const isOperational = forecastMl.metrics.data_source === "operational";
 
                 return (
                 <div className="mt-4 space-y-4">
-                  <div className="grid gap-3 sm:grid-cols-3">
+                  <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                     <div className="rounded-xl border border-slate-700/70 bg-slate-900/60 p-4">
                       <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Model / dataset</p>
                       <p className="mt-1 font-semibold text-white text-sm">
@@ -4301,26 +4444,103 @@ function App() {
                       </p>
                     </div>
                     <div className="rounded-xl border border-slate-700/70 bg-slate-900/60 p-4">
-                      <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">MAE (units)</p>
+                      <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">MAE / RMSE (units)</p>
                       <p className="mt-1 text-2xl font-bold text-teal-400 tabular-nums">
-                        {forecastMl.metrics.metrics.mae.toFixed(2)}
+                        {mae.toFixed(2)} <span className="text-sm font-medium text-slate-400">/ {rmse.toFixed(2)}</span>
                       </p>
                     </div>
                     <div className="rounded-xl border border-slate-700/70 bg-slate-900/60 p-4">
                       <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Naive baseline MAE</p>
                       <p className="mt-1 text-2xl font-bold text-slate-400 tabular-nums">
-                        {forecastMl.metrics.metrics.baseline_naive_mae.toFixed(2)}
+                        {baseline.toFixed(2)}
+                      </p>
+                    </div>
+                    <div className="rounded-xl border border-slate-700/70 bg-slate-900/60 p-4">
+                      <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">7-day MA baseline MAE</p>
+                      <p className="mt-1 text-2xl font-bold text-slate-400 tabular-nums">
+                        {ma7Mae != null ? ma7Mae.toFixed(2) : "n/a"}
                       </p>
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-teal-500/30 bg-teal-500/10 p-3.5 flex items-center justify-between text-xs text-teal-300">
+                  <div className="rounded-xl border border-teal-500/30 bg-teal-500/10 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs text-teal-300">
                     <span className="flex items-center gap-1.5">
                       <span className="text-emerald-400">⚡</span>
-                      Research Model Error Gain: <strong>{improvement}% lower error</strong> vs naive baseline
+                      Model Error Gain: <strong>{improvement}% lower error</strong> vs naive baseline
+                      {forecastMl.metrics.data_profile && (
+                        <span className="text-slate-300 ml-2">
+                          ({forecastMl.metrics.data_profile.rows.toLocaleString()} rows · {forecastMl.metrics.data_profile.medicines} medicines · {forecastMl.metrics.data_profile.unique_days} days)
+                        </span>
+                      )}
                     </span>
-                    <span className="text-slate-400 hidden sm:inline">Calibrated on synthetic series</span>
+                    <span className="text-slate-400 hidden sm:inline">
+                      {isOperational ? "Calibrated on operational demand series" : "Calibrated on synthetic series"}
+                    </span>
                   </div>
+
+                  {(forecastMl.metrics.metrics.top_feature_importance?.length > 0 ||
+                    (forecastMl.metrics.model_selection?.comparison?.length ?? 0) > 0) && (
+                    <div className="grid gap-4 lg:grid-cols-2">
+                      {forecastMl.metrics.metrics.top_feature_importance?.length > 0 && (
+                        <div className="rounded-xl border border-slate-700/70 bg-slate-900/60 p-4">
+                          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-300 mb-3">
+                            Top signal drivers
+                          </h4>
+                          <div className="space-y-2">
+                            {(() => {
+                              const topFeatures = forecastMl.metrics.metrics.top_feature_importance.slice(0, 5);
+                              const maxImportance = Math.max(1, ...topFeatures.map((item) => item.importance));
+                              return topFeatures.map((item) => (
+                                <div key={item.feature} className="space-y-1">
+                                  <div className="flex items-center justify-between text-xs">
+                                    <span className="text-slate-200 font-medium">{item.feature}</span>
+                                    <span className="text-slate-400 tabular-nums">{Math.round(item.importance)}</span>
+                                  </div>
+                                  <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                                    <div
+                                      style={{ width: `${Math.round((item.importance / maxImportance) * 100)}%` }}
+                                      className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-teal-400"
+                                    />
+                                  </div>
+                                </div>
+                              ));
+                            })()}
+                          </div>
+                        </div>
+                      )}
+
+                      {(forecastMl.metrics.model_selection?.comparison?.length ?? 0) > 0 && (
+                        <div className="rounded-xl border border-slate-700/70 bg-slate-900/60 p-4">
+                          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-300 mb-3">
+                            Rolling CV model benchmark
+                          </h4>
+                          <div className="space-y-1.5">
+                            {forecastMl.metrics.model_selection!.comparison.slice(0, 5).map((entry) => {
+                              const isSelected = entry.model === forecastMl.metrics!.model;
+                              return (
+                                <div
+                                  key={entry.model}
+                                  className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs ${
+                                    isSelected
+                                      ? "bg-teal-500/15 border border-teal-500/30 text-teal-200"
+                                      : "bg-slate-800/60 text-slate-300"
+                                  }`}
+                                >
+                                  <span className="font-medium truncate">
+                                    {entry.model}
+                                    {isSelected && " (active)"}
+                                  </span>
+                                  <span className="tabular-nums text-slate-300 shrink-0 ml-2">
+                                    MAE {entry.mean_mae.toFixed(3)} · RMSE {entry.mean_rmse.toFixed(3)}
+                                  </span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )}
                 </div>
               );})()}
             </div>
@@ -4395,6 +4615,11 @@ function App() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <h4 className="font-semibold text-white">
                         LightGBM next-day prediction
+                        {effectiveLightGbmPrediction?.model && (
+                          <span className="ml-2 text-xs font-normal text-indigo-300">
+                            ({effectiveLightGbmPrediction.model})
+                          </span>
+                        )}
                       </h4>
                       <span className="rounded-full bg-indigo-500/20 border border-indigo-500/40 px-3 py-1 text-xs font-medium text-indigo-300">
                         {!effectiveLightGbmPrediction
@@ -4409,13 +4634,21 @@ function App() {
                         The model prediction is unavailable. Check the API model artifact and try again.
                       </p>
                     ) : selectedLightGbmForecast.status === "READY" ? (
-                      <p className="mt-2 text-sm text-slate-200">
-                        Predicted demand for {selectedLightGbmForecast.forecastDate}: {" "}
-                        <strong className="text-teal-300">{selectedLightGbmForecast.predictedQuantity?.toFixed(2)} units</strong>
-                        <span className="ml-2 text-indigo-300">
-                          ({selectedLightGbmForecast.historyDays} history days)
-                        </span>
-                      </p>
+                      <div className="mt-2 space-y-1 text-sm text-slate-200">
+                        <p>
+                          Predicted demand for {selectedLightGbmForecast.forecastDate}: {" "}
+                          <strong className="text-teal-300">{selectedLightGbmForecast.predictedQuantity?.toFixed(2)} units</strong>
+                          <span className="ml-2 text-indigo-300">
+                            ({selectedLightGbmForecast.historyDays} history days, {selectedLightGbmForecast.demandDays} active demand days)
+                          </span>
+                        </p>
+                        {selectedLightGbmForecast.predictedAverageDailyDemand != null && (
+                          <p className="text-xs text-slate-300">
+                            7-day LightGBM average outlook:{" "}
+                            <strong className="text-indigo-200">{selectedLightGbmForecast.predictedAverageDailyDemand.toFixed(2)} units/day</strong>
+                          </p>
+                        )}
+                      </div>
                     ) : (
                       <p className="mt-2 text-sm text-slate-400">
                         Not enough recorded demand for this medicine. The model needs 30 days of history.
@@ -4431,23 +4664,34 @@ function App() {
                   <div className="mt-6">
                     <h4 className="font-semibold text-white mb-3 flex items-center justify-between">
                       <span>Next {forecastBaseline.forecast.length} day forecast</span>
-                      <span className="text-xs text-slate-400">Predicted daily requirements</span>
+                      <span className="text-xs text-slate-400">LightGBM ML vs 7-day moving average</span>
                     </h4>
                     <div className="space-y-2">
-                      {forecastBaseline.forecast.map((point) => (
-                        <div
-                          key={`${forecastBaseline.medicineId}-${point.date}`}
-                          className="flex items-center justify-between rounded-lg border border-slate-700/70 bg-slate-900/60 px-3 py-2 text-sm"
-                        >
-                          <span className="font-medium text-slate-200">
-                            {new Date(point.date).toLocaleDateString()}
-                          </span>
-                          <span className="text-teal-300 font-semibold tabular-nums">
-                            {Number(point.predictedQuantity ?? 0).toFixed(2)}{" "}
-                            units
-                          </span>
-                        </div>
-                      ))}
+                      {forecastBaseline.forecast.map((point, index) => {
+                        const mlPoint = selectedLightGbmForecast?.status === "READY"
+                          ? selectedLightGbmForecast.horizonForecast?.[index]
+                          : undefined;
+                        return (
+                          <div
+                            key={`${forecastBaseline.medicineId}-${point.date}`}
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-700/70 bg-slate-900/60 px-3 py-2 text-sm"
+                          >
+                            <span className="font-medium text-slate-200">
+                              {new Date(mlPoint?.date ?? point.date).toLocaleDateString()}
+                            </span>
+                            <div className="flex items-center gap-4 tabular-nums">
+                              {mlPoint && (
+                                <span className="text-indigo-300 font-semibold">
+                                  ML: {mlPoint.predictedQuantity.toFixed(2)} units
+                                </span>
+                              )}
+                              <span className="text-teal-300 font-semibold">
+                                Baseline: {Number(point.predictedQuantity ?? 0).toFixed(2)} units
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
                 </>

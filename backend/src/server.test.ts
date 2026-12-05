@@ -759,29 +759,115 @@ describe('PharmaSense API', () => {
         data: {
           model: string;
           trainingDataSource: string;
-          forecasts: Array<{ medicineId: number; status: string; predictedQuantity: number | null; historyDays: number }>;
+          horizonDays: number;
+          forecasts: Array<{
+            medicineId: number;
+            medicineName: string;
+            forecastDate: string;
+            status: string;
+            predictedQuantity: number | null;
+            predictedAverageDailyDemand: number | null;
+            horizonForecast: Array<{ date: string; predictedQuantity: number }>;
+            historyDays: number;
+            demandDays: number;
+          }>;
         };
       };
       assert.equal(body.success, true);
-      assert.equal(body.data.model, 'lightgbm_baseline');
+      assert.equal(body.data.model, 'lightgbm_l1_tuned');
       assert.equal(body.data.trainingDataSource, 'operational');
-      assert.deepEqual(body.data.forecasts[0], {
-        medicineId: medicine.id,
-        medicineName: medicine.genericName,
-        forecastDate: forecastDate.toISOString().slice(0, 10),
-        predictedQuantity: body.data.forecasts[0].predictedQuantity,
-        status: 'READY',
-        historyDays: 30,
-        demandDays: 30,
+      assert.equal(body.data.horizonDays, 7);
+      const item = body.data.forecasts[0];
+      assert.equal(item.medicineId, medicine.id);
+      assert.equal(item.medicineName, medicine.genericName);
+      assert.equal(item.forecastDate, forecastDate.toISOString().slice(0, 10));
+      assert.equal(item.status, 'READY');
+      assert.equal(item.historyDays, 30);
+      assert.equal(item.demandDays, 30);
+      assert.ok(Number.isFinite(item.predictedQuantity));
+      assert.ok((item.predictedQuantity ?? -1) >= 0);
+      assert.ok(Number.isFinite(item.predictedAverageDailyDemand));
+      assert.equal(item.horizonForecast.length, 7);
+      assert.equal(item.horizonForecast[0].date, forecastDate.toISOString().slice(0, 10));
+      assert.equal(item.horizonForecast[0].predictedQuantity, item.predictedQuantity);
+      assert.ok(item.horizonForecast.every((point) => Number.isFinite(point.predictedQuantity) && point.predictedQuantity >= 0));
+
+      const replenishmentResponse = await fetch(`${baseUrl}/api/v1/reports/replenishment`, {
+        headers: { Authorization: `Bearer ${createAccessToken({ id: admin.id, role: 'Admin' })}` },
       });
-      assert.ok(Number.isFinite(body.data.forecasts[0].predictedQuantity));
-      assert.ok((body.data.forecasts[0].predictedQuantity ?? -1) >= 0);
+      assert.equal(replenishmentResponse.status, 200);
+      const replenishmentBody = (await replenishmentResponse.json()) as {
+        success: boolean;
+        data: Array<{ medicineId: number; mlPredictedDailyDemand: number | null; mlRecommendedUnits: number | null }>;
+      };
+      const mlReplenishmentItem = replenishmentBody.data.find((entry) => entry.medicineId === medicine.id);
+      assert.ok(mlReplenishmentItem);
+      assert.ok(Number.isFinite(mlReplenishmentItem.mlPredictedDailyDemand));
+      assert.ok(Number.isFinite(mlReplenishmentItem.mlRecommendedUnits));
     } finally {
       await prisma.stockTransaction.deleteMany({ where: { batchId: batch.id } });
       await prisma.batch.delete({ where: { id: batch.id } });
       await prisma.medicine.delete({ where: { id: medicine.id } });
       await prisma.supplier.delete({ where: { id: supplier.id } });
       await prisma.category.delete({ where: { id: category.id } });
+    }
+  });
+
+  it('checks Python ML readiness, protects ML retrain by role, and returns JSON for invalid routes or JSON', async () => {
+    const admin = await prisma.user.findUnique({ where: { email: 'admin@pharmasense.local' } });
+    assert.ok(admin);
+    const staff = await createUserForRole('Staff');
+    const adminHeaders = { Authorization: `Bearer ${createAccessToken({ id: admin.id, role: 'Admin' })}` };
+    const staffHeaders = { Authorization: `Bearer ${createAccessToken({ id: staff.id, role: 'Staff' })}` };
+
+    try {
+      const readinessResponse = await fetch(`${baseUrl}/api/v1/reports/forecast-ml/readiness`, {
+        headers: adminHeaders,
+      });
+      assert.equal(readinessResponse.status, 200);
+      const readinessBody = (await readinessResponse.json()) as {
+        success: boolean;
+        data: { available: boolean; baseline_ready?: boolean; production_ready: boolean; metrics: { rows: number } };
+      };
+      assert.equal(readinessBody.success, true);
+      if (readinessBody.data.available) {
+        assert.equal(readinessBody.data.baseline_ready, true);
+        assert.equal(readinessBody.data.production_ready, false);
+        assert.ok(readinessBody.data.metrics.rows > 0);
+      }
+
+      const forbiddenRetrain = await fetch(`${baseUrl}/api/v1/reports/forecast-ml/retrain`, {
+        method: 'POST',
+        headers: { ...staffHeaders, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ exportOperational: true }),
+      });
+      assert.equal(forbiddenRetrain.status, 403);
+
+      const notFoundResponse = await fetch(`${baseUrl}/api/v1/non-existent-endpoint`, {
+        headers: adminHeaders,
+      });
+      assert.equal(notFoundResponse.status, 404);
+      const notFoundBody = (await notFoundResponse.json()) as {
+        success: boolean;
+        error: { code: string };
+      };
+      assert.equal(notFoundBody.success, false);
+      assert.equal(notFoundBody.error.code, 'ROUTE_NOT_FOUND');
+
+      const badJsonResponse = await fetch(`${baseUrl}/api/v1/medicines`, {
+        method: 'POST',
+        headers: { ...adminHeaders, 'Content-Type': 'application/json' },
+        body: '{"broken":',
+      });
+      assert.equal(badJsonResponse.status, 400);
+      const badJsonBody = (await badJsonResponse.json()) as {
+        success: boolean;
+        error: { code: string };
+      };
+      assert.equal(badJsonBody.success, false);
+      assert.equal(badJsonBody.error.code, 'INVALID_JSON');
+    } finally {
+      await prisma.user.delete({ where: { id: staff.id } });
     }
   });
 

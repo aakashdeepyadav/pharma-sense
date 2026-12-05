@@ -26,7 +26,9 @@ describe('multi-factor authentication utilities', () => {
       const encrypted = encryptMfaSecret(secret);
       assert.notEqual(encrypted, secret);
       assert.equal(decryptMfaSecret(encrypted), secret);
-      assert.throws(() => decryptMfaSecret(encrypted.replace(/.$/u, 'A')));
+      const parts = encrypted.split('.');
+      parts[3] = `${parts[3].startsWith('A') ? 'Q' : 'A'}${parts[3].slice(1)}`;
+      assert.throws(() => decryptMfaSecret(parts.join('.')));
     } finally {
       if (previousKey === undefined) delete process.env.MFA_ENCRYPTION_KEY;
       else process.env.MFA_ENCRYPTION_KEY = previousKey;

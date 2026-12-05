@@ -1,0 +1,14 @@
+{
+  "name": "pharmasense",
+  "private": true,
+  "scripts": {
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build": "npm --prefix backend run build && npm --prefix frontend run build",
+    "lint": "npm --prefix frontend run lint",
+    "test": "npm --prefix backend test && npm --prefix frontend run test:e2e",
+    "seed": "npm --prefix backend run seed",
+    "ml:readiness": "npm --prefix backend run research:readiness",
+    "ml:train": "npm --prefix backend run research:ml:operational"
+  }
+}

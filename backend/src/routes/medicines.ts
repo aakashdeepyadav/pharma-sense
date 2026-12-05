@@ -108,6 +108,14 @@ router.post('/', requireRoles('Admin', 'Pharmacist', 'Inventory Manager'), async
     });
     res.status(201).json({ success: true, data: medicine });
   } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      sendApiError(res, 409, 'DUPLICATE_BARCODE', 'A medicine with this barcode already exists');
+      return;
+    }
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2003') {
+      sendApiError(res, 400, 'INVALID_CATEGORY', 'Selected category does not exist');
+      return;
+    }
     sendApiError(res, 500, 'CREATE_MEDICINE_FAILED', 'Failed to add medicine');
   }
 });

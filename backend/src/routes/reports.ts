@@ -1,14 +1,15 @@
 import { Router, Response } from 'express';
 import prisma from '../lib/prisma';
 import { AuthenticatedRequest, requireRoles } from '../auth';
-import { demandHistoryQuerySchema, forecastMlPredictionQuerySchema } from '../validation/schemas';
+import { demandHistoryQuerySchema, forecastMlPredictionQuerySchema, forecastMlRetrainSchema } from '../validation/schemas';
 import { forecastQuerySchema } from '../validation/schemas';
 import { replenishmentDecisionSchema, replenishmentQuerySchema } from '../validation/schemas';
 import { assessDemandDrift, assessDemandRisk, assessForecastQuality, assessForecastReadiness, movingAverageForecast, movingAverageMae } from '../domain/forecasting';
-import { buildLightGbmFeatures, loadLightGbmArtifact, predictLightGbm } from '../domain/lightgbm';
+import { buildLightGbmFeatures, loadLightGbmArtifact, predictLightGbm, predictLightGbmHorizon, reloadLightGbmArtifact } from '../domain/lightgbm';
 import { calculateReplenishment } from '../domain/replenishment';
 import { availableStock } from '../domain/stockRules';
 import { sendApiError } from '../lib/api';
+import { runPythonModelRetrain, runPythonReadinessCheck } from '../lib/mlPipeline';
 
 const router = Router();
 
@@ -437,6 +438,155 @@ router.get('/forecast-ml', async (_req: AuthenticatedRequest, res: Response) => 
   }
 });
 
+router.get('/forecast-ml/readiness', async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const readiness = await runPythonReadinessCheck();
+    res.json({
+      success: true,
+      data: {
+        available: true,
+        ...readiness,
+      },
+    });
+  } catch (error) {
+    res.json({
+      success: true,
+      data: {
+        available: false,
+        dataset: 'operational_demand.csv',
+        operational_file_exists: false,
+        production_ready: false,
+        reasons: [error instanceof Error ? error.message : 'Python ML readiness check is unavailable in this environment.'],
+      },
+    });
+  }
+});
+
+router.post('/forecast-ml/retrain', requireRoles('Admin'), async (req: AuthenticatedRequest, res: Response) => {
+  const parsed = forecastMlRetrainSchema.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    sendApiError(res, 400, 'VALIDATION_ERROR', 'Request validation failed', parsed.error.issues);
+    return;
+  }
+
+  try {
+    const result = await runPythonModelRetrain(parsed.data.exportOperational);
+    const artifact = await reloadLightGbmArtifact();
+
+    await prisma.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: 'ML_MODEL_RETRAINED',
+        entity: 'ForecastModel',
+        details: JSON.stringify({
+          model: artifact.model,
+          trainingDataSource: artifact.training_data_source,
+          exportedOperational: result.exportedOperational,
+          durationMs: result.durationMs,
+        }),
+      },
+    });
+
+    res.json({
+      success: true,
+      data: {
+        model: artifact.model,
+        trainingDataSource: artifact.training_data_source,
+        trainedAt: artifact.trained_at,
+        exportedOperational: result.exportedOperational,
+        durationMs: result.durationMs,
+        summary: result.summary,
+      },
+    });
+  } catch (error) {
+    sendApiError(
+      res,
+      500,
+      'RETRAIN_ML_MODEL_FAILED',
+      error instanceof Error ? error.message : 'Failed to retrain Python ML model',
+    );
+  }
+});
+
+type MedicineDemandWindow = {
+  dailyDemand: number[];
+  historyDays: number;
+  demandDays: number;
+};
+
+async function loadMedicineDemandWindows(
+  medicineIds: number[],
+  forecastDate: Date,
+): Promise<Map<number, MedicineDemandWindow>> {
+  const result = new Map<number, MedicineDemandWindow>();
+  if (medicineIds.length === 0) return result;
+
+  const historyStart = new Date(forecastDate);
+  historyStart.setUTCDate(historyStart.getUTCDate() - 30);
+
+  const [transactions, priorTransactions] = await Promise.all([
+    prisma.stockTransaction.findMany({
+      where: {
+        type: 'OUT',
+        timestamp: { gte: historyStart, lt: forecastDate },
+        batch: { medicineId: { in: medicineIds } },
+      },
+      select: {
+        quantity: true,
+        timestamp: true,
+        batch: { select: { medicineId: true } },
+      },
+      orderBy: { timestamp: 'asc' },
+    }),
+    prisma.stockTransaction.findMany({
+      where: {
+        timestamp: { lt: historyStart },
+        batch: { medicineId: { in: medicineIds } },
+      },
+      select: { batch: { select: { medicineId: true } } },
+      distinct: ['batchId'],
+    }),
+  ]);
+
+  const hasPriorHistory = new Set(priorTransactions.map((row) => row.batch.medicineId));
+  const demandByMedicine = new Map<number, number[]>(medicineIds.map((id) => [id, Array(30).fill(0)]));
+  const activeDemandDays = new Map<number, Set<number>>();
+  const firstDemandDay = new Map<number, number>();
+
+  for (const transaction of transactions) {
+    const dayIndex = Math.floor((Date.UTC(
+      transaction.timestamp.getUTCFullYear(),
+      transaction.timestamp.getUTCMonth(),
+      transaction.timestamp.getUTCDate(),
+    ) - historyStart.getTime()) / (24 * 60 * 60 * 1000));
+    if (dayIndex < 0 || dayIndex >= 30) continue;
+    const medicineId = transaction.batch.medicineId;
+    const dailyValues = demandByMedicine.get(medicineId);
+    if (!dailyValues) continue;
+    dailyValues[dayIndex] += transaction.quantity;
+    const activeDays = activeDemandDays.get(medicineId) ?? new Set<number>();
+    activeDays.add(dayIndex);
+    activeDemandDays.set(medicineId, activeDays);
+    if (!firstDemandDay.has(medicineId)) {
+      firstDemandDay.set(medicineId, dayIndex);
+    }
+  }
+
+  for (const medicineId of medicineIds) {
+    const dailyDemand = demandByMedicine.get(medicineId) ?? Array(30).fill(0);
+    const demandDays = activeDemandDays.get(medicineId)?.size ?? 0;
+    const firstDay = firstDemandDay.get(medicineId);
+    const historyDays = demandDays === 0
+      ? 0
+      : hasPriorHistory.has(medicineId) || firstDay === 0
+        ? 30
+        : 30 - (firstDay ?? 30);
+    result.set(medicineId, { dailyDemand, historyDays, demandDays });
+  }
+
+  return result;
+}
+
 router.get('/forecast-ml/predictions', async (req: AuthenticatedRequest, res: Response) => {
   const query = forecastMlPredictionQuerySchema.safeParse(req.query);
   if (!query.success) {
@@ -465,65 +615,44 @@ router.get('/forecast-ml/predictions', async (req: AuthenticatedRequest, res: Re
 
     const today = new Date();
     const forecastDate = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth(), today.getUTCDate()));
-    const historyStart = new Date(forecastDate);
-    historyStart.setUTCDate(historyStart.getUTCDate() - 30);
     const medicineIds = medicines.map((medicine) => medicine.id);
-    const transactions = medicineIds.length === 0
-      ? []
-      : await prisma.stockTransaction.findMany({
-          where: {
-            type: 'OUT',
-            timestamp: { gte: historyStart, lt: forecastDate },
-            batch: { medicineId: { in: medicineIds } },
-          },
-          select: {
-            quantity: true,
-            timestamp: true,
-            batch: { select: { medicineId: true } },
-          },
-          orderBy: { timestamp: 'asc' },
-        });
-
-    const demandByMedicine = new Map<number, number[]>(medicineIds.map((id) => [id, Array(30).fill(0)]));
-    const activeDemandDays = new Map<number, Set<number>>();
-    for (const transaction of transactions) {
-      const dayIndex = Math.floor((Date.UTC(
-        transaction.timestamp.getUTCFullYear(),
-        transaction.timestamp.getUTCMonth(),
-        transaction.timestamp.getUTCDate(),
-      ) - historyStart.getTime()) / (24 * 60 * 60 * 1000));
-      if (dayIndex < 0 || dayIndex >= 30) continue;
-      const medicineId = transaction.batch.medicineId;
-      const dailyValues = demandByMedicine.get(medicineId);
-      if (!dailyValues) continue;
-      dailyValues[dayIndex] += transaction.quantity;
-      const activeDays = activeDemandDays.get(medicineId) ?? new Set<number>();
-      activeDays.add(dayIndex);
-      activeDemandDays.set(medicineId, activeDays);
-    }
+    const demandWindows = await loadMedicineDemandWindows(medicineIds, forecastDate);
 
     const forecasts = medicines.map((medicine) => {
-      const dailyDemand = demandByMedicine.get(medicine.id) ?? Array(30).fill(0);
-      const demandDays = activeDemandDays.get(medicine.id)?.size ?? 0;
-      const historyDays = demandDays > 0 ? dailyDemand.length : 0;
+      const windowData = demandWindows.get(medicine.id) ?? {
+        dailyDemand: Array(30).fill(0),
+        historyDays: 0,
+        demandDays: 0,
+      };
+      const { dailyDemand, historyDays, demandDays } = windowData;
+
       if (historyDays < 30 || demandDays === 0) {
         return {
           medicineId: medicine.id,
           medicineName: medicine.genericName,
           forecastDate: forecastDate.toISOString().slice(0, 10),
           predictedQuantity: null,
+          predictedAverageDailyDemand: null,
+          horizonForecast: [],
           status: 'INSUFFICIENT_HISTORY' as const,
           historyDays,
           demandDays,
         };
       }
 
-      const features = buildLightGbmFeatures(dailyDemand, forecastDate);
+      const horizonForecast = predictLightGbmHorizon(model, dailyDemand, forecastDate, query.data.horizon);
+      const predictedQuantity = horizonForecast[0]?.predictedQuantity
+        ?? Number(predictLightGbm(model, buildLightGbmFeatures(dailyDemand, forecastDate)).toFixed(2));
+      const predictedAverageDailyDemand = Number(
+        (horizonForecast.reduce((total, point) => total + point.predictedQuantity, 0) / horizonForecast.length).toFixed(2),
+      );
       return {
         medicineId: medicine.id,
         medicineName: medicine.genericName,
         forecastDate: forecastDate.toISOString().slice(0, 10),
-        predictedQuantity: Number(predictLightGbm(model, features).toFixed(2)),
+        predictedQuantity,
+        predictedAverageDailyDemand,
+        horizonForecast,
         status: 'READY' as const,
         historyDays,
         demandDays,
@@ -537,6 +666,7 @@ router.get('/forecast-ml/predictions', async (req: AuthenticatedRequest, res: Re
         trainingDataSource: model.training_data_source,
         trainedAt: model.trained_at,
         inferenceDataSource: 'recent_stock_out_transactions',
+        horizonDays: query.data.horizon,
         forecasts,
       },
     });
@@ -554,8 +684,9 @@ router.get('/replenishment', async (req: AuthenticatedRequest, res: Response) =>
 
   const to = new Date();
   const from = new Date(to.getTime() - result.data.window * 24 * 60 * 60 * 1000);
+  const forecastDate = new Date(Date.UTC(to.getUTCFullYear(), to.getUTCMonth(), to.getUTCDate()));
   try {
-    const [medicines, transactions] = await Promise.all([
+    const [medicines, transactions, model] = await Promise.all([
       prisma.medicine.findMany({
         where: { active: true },
         select: {
@@ -570,7 +701,11 @@ router.get('/replenishment', async (req: AuthenticatedRequest, res: Response) =>
         where: { type: 'OUT', timestamp: { gte: from, lte: to } },
         select: { quantity: true, batch: { select: { medicineId: true } } },
       }),
+      loadLightGbmArtifact().catch(() => null),
     ]);
+
+    const medicineIds = medicines.map((medicine) => medicine.id);
+    const demandWindows = model ? await loadMedicineDemandWindows(medicineIds, forecastDate) : null;
 
     const issuedByMedicine = new Map<number, number>();
     for (const transaction of transactions) {
@@ -581,7 +716,7 @@ router.get('/replenishment', async (req: AuthenticatedRequest, res: Response) =>
     }
 
     const reviews = await prisma.replenishmentReview.findMany({
-      where: { medicineId: { in: medicines.map((medicine) => medicine.id) } },
+      where: { medicineId: { in: medicineIds } },
       select: {
         medicineId: true,
         decision: true,
@@ -596,10 +731,28 @@ router.get('/replenishment', async (req: AuthenticatedRequest, res: Response) =>
       const currentUnits = availableStock(medicine.batches, to);
       const averageDailyDemand = (issuedByMedicine.get(medicine.id) ?? 0) / result.data.window;
       const review = reviewsByMedicine.get(medicine.id);
+      const windowData = demandWindows?.get(medicine.id);
+      let mlPredictedDailyDemand: number | null = null;
+      let mlRecommendedUnits: number | null = null;
+      if (model && windowData && windowData.historyDays >= 30 && windowData.demandDays > 0) {
+        const horizonForecast = predictLightGbmHorizon(model, windowData.dailyDemand, forecastDate, 7);
+        mlPredictedDailyDemand = Number(
+          (horizonForecast.reduce((total, point) => total + point.predictedQuantity, 0) / horizonForecast.length).toFixed(2),
+        );
+        mlRecommendedUnits = calculateReplenishment(
+          currentUnits,
+          medicine.reorderLevel,
+          mlPredictedDailyDemand,
+          result.data.targetDays,
+        ).recommendedUnits;
+      }
+
       return {
         medicineId: medicine.id,
         medicineName: medicine.genericName,
         ...calculateReplenishment(currentUnits, medicine.reorderLevel, averageDailyDemand, result.data.targetDays),
+        mlPredictedDailyDemand,
+        mlRecommendedUnits,
         explanation: 'Read-only estimate using completed OUT transactions and the medicine reorder level.',
         review: review
           ? {
@@ -615,7 +768,7 @@ router.get('/replenishment', async (req: AuthenticatedRequest, res: Response) =>
     res.json({
       success: true,
       data: recommendations,
-      meta: { from: from.toISOString(), to: to.toISOString(), model: 'rule_based_average_demand' },
+      meta: { from: from.toISOString(), to: to.toISOString(), model: 'rule_based_average_demand', mlModel: model?.model ?? null },
     });
   } catch {
     sendApiError(res, 500, 'CALCULATE_REPLENISHMENT_FAILED', 'Failed to calculate replenishment recommendations');

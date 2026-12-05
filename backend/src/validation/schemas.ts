@@ -154,6 +154,11 @@ export const forecastQuerySchema = z.object({
 
 export const forecastMlPredictionQuerySchema = z.object({
   medicineId: z.coerce.number().int().positive().optional(),
+  horizon: z.coerce.number().int().min(1).max(30).default(7),
+});
+
+export const forecastMlRetrainSchema = z.object({
+  exportOperational: z.boolean().default(true),
 });
 
 const purchaseItemSchema = z.object({

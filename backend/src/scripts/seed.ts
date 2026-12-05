@@ -258,7 +258,21 @@ async function seed() {
     }));
     const now = new Date();
     const daysAgo = (days: number) => new Date(now.getTime() - days * 24 * 60 * 60 * 1000);
-    const plans = [];
+    const utcDayAgo = (days: number) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - days, 12, 0, 0));
+    const plans: Array<{
+      medicine: { id: number; genericName: string; reorderLevel: number };
+      supplier: { id: number; name: string };
+      batchNumber: string;
+      mfgDate: Date;
+      expiryDate: Date;
+      remainingQuantity: number;
+      issuedQuantity: number;
+      receivedQuantity: number;
+      dailyIssues: Array<{ timestamp: Date; quantity: number }>;
+      batchIndex: number;
+      purchasePrice: number;
+      sellingPrice: number;
+    }> = [];
 
     for (const [index, item] of demoMedicines.entries()) {
       const barcode = `PS-DEMO-${String(index + 1).padStart(3, '0')}`;
@@ -282,7 +296,25 @@ async function seed() {
         const remainingQuantity = batchIndex === 0
           ? (index % 8 === 0 ? 0 : index % 5 === 0 ? 4 : 30 + (index * 11) % 80)
           : (index % 7 === 0 ? 3 : 25 + (index * 13) % 75);
-        const issuedQuantity = 15 + (index * 7 + batchIndex * 11) % 40;
+        const dailyIssues: Array<{ timestamp: Date; quantity: number }> = [];
+        if (batchIndex === 0) {
+          const baseDemand = 4 + (index % 7) * 2;
+          for (let dayOffset = 45; dayOffset >= 1; dayOffset -= 1) {
+            const issueDate = utcDayAgo(dayOffset);
+            const weekday = issueDate.getUTCDay();
+            const weekendFactor = weekday === 0 || weekday === 6 ? 0.75 : 1.05;
+            const wave = 1 + 0.14 * Math.sin((45 - dayOffset + index * 3) / 7);
+            const quantity = Math.max(1, Math.round(baseDemand * weekendFactor * wave));
+            dailyIssues.push({ timestamp: issueDate, quantity });
+          }
+        } else {
+          const periodicOffsets = [40, 30, 20, 10, 5];
+          for (const [movementIndex, dayOffset] of periodicOffsets.entries()) {
+            const quantity = 2 + ((index + movementIndex) % 4);
+            dailyIssues.push({ timestamp: utcDayAgo(dayOffset), quantity });
+          }
+        }
+        const issuedQuantity = dailyIssues.reduce((sum, entry) => sum + entry.quantity, 0);
         const expiryInDays = index % 6 === 0 ? 18 + batchIndex * 12 : 90 + (index * 37) % 500;
         const purchasePrice = Number((1.2 + (index % 8) * 0.15).toFixed(2));
 
@@ -295,6 +327,7 @@ async function seed() {
           remainingQuantity,
           issuedQuantity,
           receivedQuantity: remainingQuantity + issuedQuantity,
+          dailyIssues,
           purchasePrice,
           sellingPrice: Number((purchasePrice * 1.25).toFixed(2)),
           batchIndex,
@@ -351,8 +384,26 @@ async function seed() {
           sellingPrice: plan.sellingPrice,
         },
       });
-      const movementCount = await database.stockTransaction.count({ where: { batchId: batch.id } });
-      if (movementCount === 0) {
+      const existingMovements = await database.stockTransaction.findMany({
+        where: { batchId: batch.id },
+        select: { id: true, notes: true },
+      });
+      const onlyLegacySeedMovements =
+        existingMovements.length > 0 &&
+        existingMovements.length <= 6 &&
+        existingMovements.every(
+          (tx) => tx.notes === 'PHARMASENSE_DEMO_SEED_RECEIPT' || tx.notes === 'PHARMASENSE_DEMO_SEED_ISSUE',
+        );
+
+      if (onlyLegacySeedMovements) {
+        await database.stockTransaction.deleteMany({ where: { batchId: batch.id } });
+        await database.batch.update({
+          where: { id: batch.id },
+          data: { quantity: plan.remainingQuantity },
+        });
+      }
+
+      if (existingMovements.length === 0 || onlyLegacySeedMovements) {
         await database.stockTransaction.create({
           data: {
             batchId: batch.id,
@@ -364,20 +415,16 @@ async function seed() {
           },
         });
 
-        for (let movementIndex = 0; movementIndex < 5; movementIndex += 1) {
-          const quantity = Math.floor(plan.issuedQuantity / 5)
-            + (movementIndex < plan.issuedQuantity % 5 ? 1 : 0);
-          await database.stockTransaction.create({
-            data: {
-              batchId: batch.id,
-              userId: admin.id,
-              type: 'OUT',
-              quantity,
-              timestamp: daysAgo(100 - movementIndex * 20 - plan.batchIndex * 3),
-              notes: 'PHARMASENSE_DEMO_SEED_ISSUE',
-            },
-          });
-        }
+        await database.stockTransaction.createMany({
+          data: plan.dailyIssues.map((issue) => ({
+            batchId: batch.id,
+            userId: admin.id,
+            type: 'OUT' as const,
+            quantity: issue.quantity,
+            timestamp: issue.timestamp,
+            notes: 'PHARMASENSE_DEMO_SEED_ISSUE',
+          })),
+        });
       }
     }
 

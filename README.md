@@ -176,11 +176,12 @@ When an approved operational dataset is ready, export the model used by the
 live API with `npm run research:ml:operational`. This is an explicit release
 command; it does not bypass the data-governance and human model-review gates.
 
-The current checked-in artifact was trained from the operational demand
-dataset. Its time-based evaluation achieved MAE `0.748` and RMSE `1.344`,
-beating the seven-day moving-average MAE of `1.834` and naive MAE of `2.001`.
-The dataset has no stockout-censored rows, so these metrics are not a complete
-estimate of unconstrained demand.
+The current checked-in artifact (`lightgbm_l1_tuned`) was trained from the
+operational demand dataset with aligned 23-feature calendar, lag, volatility,
+and same-weekday signals. Its untouched time-based holdout evaluation achieved
+MAE `0.394` and RMSE `1.011`, beating the seven-day moving-average MAE of
+`1.709` and naive MAE of `1.068`. The dataset has no stockout-censored rows,
+so these metrics are not a complete estimate of unconstrained demand.
 
 Training refreshes the portable API artifact and its metric files under
 `backend/ml-artifacts/`. The standard `research:ml` command uses the

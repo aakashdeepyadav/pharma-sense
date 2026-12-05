@@ -66,7 +66,11 @@ router.post('/', requireRoles('Admin', 'Pharmacist', 'Inventory Manager'), async
       return createdCategory;
     });
     res.status(201).json({ success: true, data: category });
-  } catch {
+  } catch (error) {
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+      sendApiError(res, 409, 'DUPLICATE_CATEGORY', 'A category with this name already exists');
+      return;
+    }
     sendApiError(res, 500, 'CREATE_CATEGORY_FAILED', 'Failed to add category');
   }
 });

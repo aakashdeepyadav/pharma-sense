@@ -25,23 +25,36 @@ def build_features(df: pd.DataFrame) -> pd.DataFrame:
     out['date'] = pd.to_datetime(out['date'], utc=True)
     out['medicine_id'] = out['medicine_id'].astype(str)
     out['day_of_week'] = out['date'].dt.dayofweek
+    out['day_of_month'] = out['date'].dt.day
     out['month'] = out['date'].dt.month
     out['week_of_year'] = out['date'].dt.isocalendar().week.astype(int)
     out['is_weekend'] = out['day_of_week'].isin([5, 6]).astype(int)
 
     out = out.sort_values(['medicine_id', 'date']).reset_index(drop=True)
 
-    for lag in [1, 7, 14, 30]:
-        out[f'lag_{lag}'] = out.groupby('medicine_id')['quantity_issued'].transform(lambda s: s.shift(lag))
+    demand_series = out.groupby('medicine_id')['quantity_issued']
+    for lag in [1, 2, 3, 7, 14, 21, 28, 30]:
+        out[f'lag_{lag}'] = demand_series.transform(lambda s, lag_days=lag: s.shift(lag_days))
 
-    for window in [7, 14, 30]:
-        out[f'rolling_mean_{window}'] = (
-            out.groupby('medicine_id')['quantity_issued']
-            .transform(lambda s: s.shift(1).rolling(window, min_periods=1).mean())
+    for window in [3, 7, 14, 30]:
+        out[f'rolling_mean_{window}'] = demand_series.transform(
+            lambda s, win=window: s.shift(1).rolling(win).mean()
         )
 
-    out['target_next_day'] = out.groupby('medicine_id')['quantity_issued'].shift(-1)
-    feature_columns = ['lag_1', 'lag_7', 'lag_14', 'lag_30', 'rolling_mean_7', 'rolling_mean_14', 'rolling_mean_30', 'target_next_day']
+    out['rolling_std_7'] = demand_series.transform(lambda s: s.shift(1).rolling(7).std(ddof=0))
+    out['rolling_std_30'] = demand_series.transform(lambda s: s.shift(1).rolling(30).std(ddof=0))
+    out['rolling_min_7'] = demand_series.transform(lambda s: s.shift(1).rolling(7).min())
+    out['rolling_max_7'] = demand_series.transform(lambda s: s.shift(1).rolling(7).max())
+    out['same_weekday_mean_4w'] = (out['lag_7'] + out['lag_14'] + out['lag_21'] + out['lag_28']) / 4.0
+    out['trend_7_30'] = out['rolling_mean_7'] - out['rolling_mean_30']
+
+    out['target_next_day'] = out['quantity_issued']
+    feature_columns = [
+        'lag_1', 'lag_2', 'lag_3', 'lag_7', 'lag_14', 'lag_21', 'lag_28', 'lag_30',
+        'rolling_mean_3', 'rolling_mean_7', 'rolling_mean_14', 'rolling_mean_30',
+        'rolling_std_7', 'rolling_std_30', 'rolling_min_7', 'rolling_max_7',
+        'same_weekday_mean_4w', 'trend_7_30', 'target_next_day',
+    ]
     out = out.dropna(subset=feature_columns).reset_index(drop=True)
     return out
 

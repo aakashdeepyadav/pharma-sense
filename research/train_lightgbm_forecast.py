@@ -33,6 +33,7 @@ RESULTS_DIR.mkdir(parents=True, exist_ok=True)
 MODEL_CANDIDATES = [
     {
         'name': 'lightgbm_conservative',
+        'objective': 'regression',
         'n_estimators': 150,
         'learning_rate': 0.03,
         'num_leaves': 7,
@@ -42,6 +43,7 @@ MODEL_CANDIDATES = [
     },
     {
         'name': 'lightgbm_baseline',
+        'objective': 'regression',
         'n_estimators': 250,
         'learning_rate': 0.05,
         'num_leaves': 15,
@@ -51,12 +53,37 @@ MODEL_CANDIDATES = [
     },
     {
         'name': 'lightgbm_regularized',
+        'objective': 'regression',
         'n_estimators': 200,
         'learning_rate': 0.04,
         'num_leaves': 15,
         'min_child_samples': 20,
         'subsample': 0.8,
         'colsample_bytree': 0.8,
+        'reg_lambda': 1.0,
+    },
+    {
+        'name': 'lightgbm_l2_tuned',
+        'objective': 'regression',
+        'n_estimators': 350,
+        'learning_rate': 0.04,
+        'num_leaves': 23,
+        'min_child_samples': 15,
+        'subsample': 0.85,
+        'colsample_bytree': 0.85,
+        'reg_alpha': 0.1,
+        'reg_lambda': 1.0,
+    },
+    {
+        'name': 'lightgbm_l1_tuned',
+        'objective': 'regression_l1',
+        'n_estimators': 350,
+        'learning_rate': 0.04,
+        'num_leaves': 23,
+        'min_child_samples': 15,
+        'subsample': 0.85,
+        'colsample_bytree': 0.85,
+        'reg_alpha': 0.1,
         'reg_lambda': 1.0,
     },
 ]
@@ -82,16 +109,28 @@ BENCHMARK_MODEL_CANDIDATES = [
 ]
 FEATURE_NAMES = [
     'day_of_week',
+    'day_of_month',
     'month',
     'week_of_year',
     'is_weekend',
     'lag_1',
+    'lag_2',
+    'lag_3',
     'lag_7',
     'lag_14',
+    'lag_21',
+    'lag_28',
     'lag_30',
+    'rolling_mean_3',
     'rolling_mean_7',
     'rolling_mean_14',
     'rolling_mean_30',
+    'rolling_std_7',
+    'rolling_std_30',
+    'rolling_min_7',
+    'rolling_max_7',
+    'same_weekday_mean_4w',
+    'trend_7_30',
 ]
 
 
@@ -181,6 +220,7 @@ def build_features(df: pd.DataFrame) -> pd.DataFrame:
     out = df.copy()
     out['medicine_id'] = out['medicine_id'].astype(str)
     out['day_of_week'] = out['date'].dt.dayofweek
+    out['day_of_month'] = out['date'].dt.day
     out['month'] = out['date'].dt.month
     out['week_of_year'] = out['date'].dt.isocalendar().week.astype(int)
     out['is_weekend'] = out['day_of_week'].isin([5, 6]).astype(int)
@@ -194,19 +234,32 @@ def build_features(df: pd.DataFrame) -> pd.DataFrame:
     if 'supplier_lead_days' in out.columns:
         out['supplier_lead_days'] = pd.to_numeric(out['supplier_lead_days'], errors='coerce').fillna(0)
 
-    for lag in [1, 7, 14, 30]:
-        out[f'lag_{lag}'] = out.groupby('medicine_id')['quantity_issued'].transform(lambda s: s.shift(lag))
+    demand_series = out.groupby('medicine_id')['quantity_issued']
+    for lag in [1, 2, 3, 7, 14, 21, 28, 30]:
+        out[f'lag_{lag}'] = demand_series.transform(lambda s, lag_days=lag: s.shift(lag_days))
 
-    for window in [7, 14, 30]:
-        out[f'rolling_mean_{window}'] = (
-            out.groupby('medicine_id')['quantity_issued']
-            .transform(lambda s: s.shift(1).rolling(window, min_periods=1).mean())
+    for window in [3, 7, 14, 30]:
+        out[f'rolling_mean_{window}'] = demand_series.transform(
+            lambda s, win=window: s.shift(1).rolling(win).mean()
         )
 
-    out['target'] = out.groupby('medicine_id')['quantity_issued'].shift(-1)
-    feature_columns = ['lag_1', 'lag_7', 'lag_14', 'lag_30', 'rolling_mean_7', 'rolling_mean_14', 'rolling_mean_30', 'target']
-    out = out.dropna(subset=feature_columns).reset_index(drop=True)
+    out['rolling_std_7'] = demand_series.transform(lambda s: s.shift(1).rolling(7).std(ddof=0))
+    out['rolling_std_30'] = demand_series.transform(lambda s: s.shift(1).rolling(30).std(ddof=0))
+    out['rolling_min_7'] = demand_series.transform(lambda s: s.shift(1).rolling(7).min())
+    out['rolling_max_7'] = demand_series.transform(lambda s: s.shift(1).rolling(7).max())
+    out['same_weekday_mean_4w'] = (out['lag_7'] + out['lag_14'] + out['lag_21'] + out['lag_28']) / 4.0
+    out['trend_7_30'] = out['rolling_mean_7'] - out['rolling_mean_30']
+
+    # Align target with forecast row date t so calendar and lag features match live inference.
+    out['target'] = out['quantity_issued']
+    out = out.dropna(subset=[*FEATURE_NAMES, 'target']).reset_index(drop=True)
     return out
+
+
+def build_lgbm_regressor(model_params: dict) -> LGBMRegressor:
+    params = {key: value for key, value in model_params.items() if key != 'name'}
+    params.setdefault('objective', 'regression')
+    return LGBMRegressor(random_state=42, verbose=-1, **params)
 
 
 def train_model(
@@ -215,12 +268,7 @@ def train_model(
     model_params: dict,
 ) -> tuple[LGBMRegressor, pd.DataFrame, dict, list[str]]:
     feature_names = FEATURE_NAMES
-    model = LGBMRegressor(
-        objective='regression',
-        random_state=42,
-        verbose=-1,
-        **{key: value for key, value in model_params.items() if key != 'name'},
-    )
+    model = build_lgbm_regressor(model_params)
 
     X_train = train_df[feature_names]
     y_train = train_df['target']
@@ -247,6 +295,7 @@ def train_model(
     metrics = {
         'mae': float(mean_absolute_error(y_test, preds)),
         'rmse': float(np.sqrt(mean_squared_error(y_test, preds))),
+        'bias': float(np.mean(preds - y_test.to_numpy())),
         'train_rows': int(len(train_df)),
         'test_rows': int(len(test_df)),
         'baseline_naive_mae': float(np.mean(np.abs(y_test.to_numpy() - test_df['lag_1'].to_numpy()))),
@@ -296,12 +345,7 @@ def select_model(feature_df: pd.DataFrame, feature_names: list[str]) -> tuple[di
     for candidate in MODEL_CANDIDATES:
         fold_scores = []
         for train_df, validation_df in rolling_validation_splits(feature_df):
-            model = LGBMRegressor(
-                objective='regression',
-                random_state=42,
-                verbose=-1,
-                **{key: value for key, value in candidate.items() if key != 'name'},
-            )
+            model = build_lgbm_regressor(candidate)
             model.fit(train_df[feature_names], train_df['target'])
             predictions = np.clip(model.predict(validation_df[feature_names]), 0, None)
             fold_scores.append({
@@ -324,12 +368,7 @@ def benchmark_model_families(feature_df: pd.DataFrame, feature_names: list[str])
     candidates = [
         {
             'name': candidate['name'],
-            'factory': lambda candidate=candidate: LGBMRegressor(
-                objective='regression',
-                random_state=42,
-                verbose=-1,
-                **{key: value for key, value in candidate.items() if key != 'name'},
-            ),
+            'factory': lambda candidate=candidate: build_lgbm_regressor(candidate),
             'deployable': True,
         }
         for candidate in MODEL_CANDIDATES
@@ -407,13 +446,7 @@ def main() -> None:
     df['date'] = pd.to_datetime(df['date'], utc=True)
     df = df.sort_values(['medicine_id', 'date']).reset_index(drop=True)
     feature_df = build_features(df)
-    validation = validate_dataset(feature_df)
-
-    if 'target' not in feature_df.columns:
-        feature_df = build_features(feature_df)
-        validation = validate_dataset(feature_df)
-
-    feature_df = feature_df.dropna(subset=['target', 'lag_1', 'lag_7', 'lag_14', 'lag_30', 'rolling_mean_7', 'rolling_mean_14', 'rolling_mean_30']).reset_index(drop=True)
+    validation['feature_rows'] = int(len(feature_df))
 
     if data_source == 'operational' and feature_df['date'].nunique() < 30:
         raise ValueError(
@@ -428,15 +461,10 @@ def main() -> None:
     if train_df.empty or test_df.empty:
         raise ValueError('Insufficient data for a valid time-based train and test split.')
 
-    selected_params, cross_validation = select_model(feature_df, FEATURE_NAMES)
-    model_comparison = benchmark_model_families(feature_df, FEATURE_NAMES)
+    selected_params, cross_validation = select_model(train_df, FEATURE_NAMES)
+    model_comparison = benchmark_model_families(train_df, FEATURE_NAMES)
     model, result_df, metrics, feature_names = train_model(train_df, test_df, selected_params)
-    final_model = LGBMRegressor(
-        objective='regression',
-        random_state=42,
-        verbose=-1,
-        **{key: value for key, value in selected_params.items() if key != 'name'},
-    )
+    final_model = build_lgbm_regressor(selected_params)
     final_model.fit(feature_df[FEATURE_NAMES], feature_df['target'])
 
     summary = {
@@ -461,7 +489,7 @@ def main() -> None:
             'deployable_model': selected_params['name'],
             'comparison': model_comparison,
             'candidates': cross_validation,
-            'baselines': evaluate_baselines(feature_df),
+            'baselines': evaluate_baselines(train_df),
         },
         'data_profile': data_profile,
         'feature_names': feature_names,
@@ -499,13 +527,14 @@ def main() -> None:
         encoding='utf-8',
     )
 
+    sample_medicine_id = str(result_df['medicine_id'].iloc[0])
     example = {
-        'medicine_id': '1',
+        'medicine_id': sample_medicine_id,
         'current_stock': 25,
         'reorder_level': 20,
         'lead_time_days': 7,
         'safety_stock': 10,
-        'predicted_demand': float(result_df[result_df['medicine_id'] == '1']['predicted'].mean()),
+        'predicted_demand': float(result_df[result_df['medicine_id'] == sample_medicine_id]['predicted'].mean()),
     }
     RESULTS_DIR.joinpath('lightgbm_replenishment_example.json').write_text(
         json.dumps(recommend_replenishment(pd.Series(example)), indent=2),

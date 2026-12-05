@@ -14,6 +14,7 @@ import auditRoutes from './routes/audit';
 import purchaseRoutes from './routes/purchases';
 import userRoutes from './routes/users';
 import prisma from './lib/prisma';
+import { sendApiError } from './lib/api';
 import { requireAuth, validateJwtSecret } from './auth';
 import { validateMfaEncryptionKey } from './mfa';
 
@@ -66,7 +67,7 @@ function positiveIntegerSetting(name: string, fallback: number) {
 }
 
 const RATE_LIMIT_WINDOW_MS = positiveIntegerSetting('RATE_LIMIT_WINDOW_MS', 60_000);
-const RATE_LIMIT_MAX_REQUESTS = positiveIntegerSetting('RATE_LIMIT_MAX_REQUESTS', 40);
+const RATE_LIMIT_MAX_REQUESTS = positiveIntegerSetting('RATE_LIMIT_MAX_REQUESTS', 200);
 const requestCounts = new Map<string, { count: number; windowStart: number }>();
 
 app.disable('x-powered-by');
@@ -143,6 +144,18 @@ app.get('/health', async (_req, res) => {
 
 app.get('/', (req, res) => {
   res.send('PharmaSense API is running');
+});
+
+app.use('/api/v1', (_req, res) => {
+  sendApiError(res, 404, 'ROUTE_NOT_FOUND', 'API endpoint not found');
+});
+
+app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+  if (err instanceof SyntaxError && 'status' in err && (err as { status?: number }).status === 400) {
+    sendApiError(res, 400, 'INVALID_JSON', 'Request body must be valid JSON');
+    return;
+  }
+  next(err);
 });
 
 if (require.main === module) {

@@ -86,28 +86,27 @@ These results show improvement on the synthetic benchmark only. The
 operational dataset is evaluated separately and is preferred automatically
 when it meets the readiness gate.
 
-The current operational run selected `lightgbm_baseline`:
+The current operational run selected `lightgbm_l1_tuned` using aligned 23-feature engineering (calendar, lags, rolling stats, same-weekday 4-week mean, and 7-vs-30 day trend):
 
-- 20,080 rows across 20 medicines
+- 20,080 rows across 20 medicines (19,480 feature rows after 30-day lag window)
 - 1,004 complete daily dates from 2024-01-01 through 2026-09-30
 - no duplicate medicine/date rows and no missing values
-- rolling-validation MAE: `0.750`
-- final holdout MAE: `0.748`
-- final holdout RMSE: `1.344`
-- final holdout seven-day moving-average MAE: `1.834`
-- final holdout naive MAE: `2.001`
+- rolling-validation MAE (on training split): `0.408`
+- untouched chronological holdout MAE: `0.394`
+- untouched chronological holdout RMSE: `1.011`
+- untouched chronological holdout seven-day moving-average MAE: `1.709`
+- untouched chronological holdout naive MAE: `1.068`
 
-The latest operational multi-model benchmark ranked the models as follows by
-rolling-validation MAE:
+The latest operational multi-model benchmark (rolling validation on the training split) ranked the models as follows by MAE:
 
-- Extra Trees: `0.740` (best overall benchmark; not currently deployable by the
-  TypeScript runtime)
-- LightGBM baseline: `0.750` (best deployable model and currently exported)
-- HistGradientBoosting: `0.750` (not currently deployable by the TypeScript
-  runtime)
-- Random Forest: `0.757` (not currently deployable by the TypeScript runtime)
-- LightGBM regularized: `0.769`
-- LightGBM conservative: `1.004`
+- LightGBM L1 tuned (`lightgbm_l1_tuned`): `0.408` (best overall benchmark and currently exported)
+- Extra Trees: `0.512` (not currently deployable by the TypeScript runtime)
+- HistGradientBoosting: `0.521` (not currently deployable by the TypeScript runtime)
+- LightGBM L2 tuned: `0.522`
+- LightGBM baseline: `0.526`
+- LightGBM regularized: `0.528`
+- Random Forest: `0.531` (not currently deployable by the TypeScript runtime)
+- LightGBM conservative: `0.692`
 
 These rankings are model-selection evidence on the current operational
 dataset, not a guarantee of future performance. Extra Trees should only
