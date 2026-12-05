@@ -568,49 +568,165 @@ function readStoredSession(): Session | null {
 
 const roleThemeMap: Record<
   string,
-  { tone: string; accent: string; description: string; workspace: string; priorities: string[] }
+  { tone: string; accent: string; description: string; workspace: string; priorities: string[]; accessLabel: string }
 > = {
   Admin: {
-    tone: "bg-emerald-100 text-emerald-800 border-emerald-200",
+    tone: "bg-emerald-50 text-emerald-700 border-emerald-200",
     accent: "text-emerald-700",
     description:
-      "Full operational control across inventory, purchasing, and reporting.",
+      "Full operational control across inventory, purchasing, user access, and ML governance.",
     workspace: "Administration and operational oversight",
-    priorities: ["Approve replenishment reviews", "Manage users and access", "Monitor inventory integrity"],
+    priorities: ["Approve replenishment reviews", "Manage users and access", "Monitor inventory & ML integrity"],
+    accessLabel: "Full System & ML Admin",
   },
   Pharmacist: {
-    tone: "bg-cyan-100 text-cyan-800 border-cyan-200",
-    accent: "text-cyan-700",
+    tone: "bg-sky-50 text-sky-700 border-sky-200",
+    accent: "text-sky-700",
     description:
-      "Medication and stock management with read-write dispensing controls.",
+      "Medication and stock management with dispensing, receiving, and replenishment review controls.",
     workspace: "Medication and dispensing operations",
     priorities: ["Maintain medicine records", "Receive stock and purchases", "Review demand risk before issuing"],
+    accessLabel: "Clinical & Dispensing Read/Write",
   },
   "Inventory Manager": {
-    tone: "bg-violet-100 text-violet-800 border-violet-200",
+    tone: "bg-violet-50 text-violet-700 border-violet-200",
     accent: "text-violet-700",
     description:
-      "Vendor, batch, and stock integrity oversight for the supply chain.",
+      "Vendor, batch, audit trail, and stock integrity oversight for the supply chain.",
     workspace: "Supply chain and stock integrity",
     priorities: ["Manage suppliers and batches", "Receive and reconcile stock", "Review audit history"],
+    accessLabel: "Supply Chain & Audit Read/Write",
   },
   Staff: {
-    tone: "bg-amber-100 text-amber-800 border-amber-200",
+    tone: "bg-amber-50 text-amber-700 border-amber-200",
     accent: "text-amber-700",
     description:
-      "Operational access for daily stock movement and issue monitoring.",
+      "Operational access for daily stock issue, adjustments, and alert acknowledgement.",
     workspace: "Daily stock movement",
     priorities: ["Issue and adjust stock", "Monitor alerts and coverage", "Escalate replenishment needs"],
+    accessLabel: "Stock Issue & Alerts Only",
   },
   Management: {
-    tone: "bg-slate-100 text-slate-800 border-slate-200",
-    accent: "text-slate-700",
+    tone: "bg-sky-50 text-sky-700 border-sky-200",
+    accent: "text-sky-700",
     description:
-      "Read-only visibility into inventory health, demand risk, and reviewed recommendations.",
+      "Read-only executive visibility into inventory health, demand forecasts, and reviewed recommendations.",
     workspace: "Management reporting and oversight",
     priorities: ["Review inventory health", "Monitor demand risk", "Track approved replenishment reviews"],
+    accessLabel: "Read-Only Reporting",
   },
 };
+
+function NavIcon({ id }: { id: string }) {
+  const cls = "w-4 h-4 shrink-0";
+  switch (id) {
+    case "all":
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="3" y="3" width="7" height="7" rx="1.5" />
+          <rect x="14" y="3" width="7" height="7" rx="1.5" />
+          <rect x="3" y="14" width="7" height="7" rx="1.5" />
+          <rect x="14" y="14" width="7" height="7" rx="1.5" />
+        </svg>
+      );
+    case "section-alerts":
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+        </svg>
+      );
+    case "section-replenishment":
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
+          <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
+          <line x1="12" y1="22.08" x2="12" y2="12" />
+        </svg>
+      );
+    case "section-forecast":
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <polyline points="22 12 18 12 15 21 9 3 6 12 2 12" />
+        </svg>
+      );
+    case "section-analytics":
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <line x1="18" y1="20" x2="18" y2="10" />
+          <line x1="12" y1="20" x2="12" y2="4" />
+          <line x1="6" y1="20" x2="6" y2="14" />
+        </svg>
+      );
+    case "section-medicines":
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="m10.5 20.5 10-10a4.95 4.95 0 1 0-7-7l-10 10a4.95 4.95 0 1 0 7 7Z" />
+          <path d="m8.5 8.5 7 7" />
+        </svg>
+      );
+    case "section-categories":
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z" />
+          <line x1="7" y1="7" x2="7.01" y2="7" />
+        </svg>
+      );
+    case "section-suppliers":
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="1" y="3" width="15" height="13" rx="1.5" />
+          <polygon points="16 8 20 8 23 11 23 16 16 16 16 8" />
+          <circle cx="5.5" cy="18.5" r="2.5" />
+          <circle cx="18.5" cy="18.5" r="2.5" />
+        </svg>
+      );
+    case "section-purchases":
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+          <polyline points="14 2 14 8 20 8" />
+          <line x1="16" y1="13" x2="8" y2="13" />
+          <line x1="16" y1="17" x2="8" y2="17" />
+        </svg>
+      );
+    case "section-batches":
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="3" y="4" width="18" height="18" rx="2" />
+          <line x1="16" y1="2" x2="16" y2="6" />
+          <line x1="8" y1="2" x2="8" y2="6" />
+          <line x1="3" y1="10" x2="21" y2="10" />
+        </svg>
+      );
+    case "section-transactions":
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <polyline points="17 1 21 5 17 9" />
+          <path d="M3 11V9a4 4 0 0 1 4-4h14" />
+          <polyline points="7 23 3 19 7 15" />
+          <path d="M21 13v2a4 4 0 0 1-4 4H3" />
+        </svg>
+      );
+    case "section-audit":
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+        </svg>
+      );
+    case "section-users":
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+          <circle cx="9" cy="7" r="4" />
+          <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
+          <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+        </svg>
+      );
+    default:
+      return null;
+  }
+}
 
 function App() {
   const [session, setSession] = useState<Session | null>(readStoredSession);
@@ -641,6 +757,7 @@ function App() {
     useState<LightGbmPrediction | null>(null);
   const [retrainingMl, setRetrainingMl] = useState(false);
   const [mlRetrainMessage, setMlRetrainMessage] = useState("");
+  const [showAllForecastRisk, setShowAllForecastRisk] = useState(false);
   const [replenishment, setReplenishment] = useState<
     ReplenishmentRecommendation[]
   >([]);
@@ -696,28 +813,30 @@ function App() {
   });
   const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
   const [activeNavTab, setActiveNavTab] = useState<string>("all");
-  const navigateToSection = (sectionId: string, insideDisclosure = false) => {
-    setActiveNavTab(sectionId);
-    if (insideDisclosure || sectionId === "section-analytics") {
-      const el = document.getElementById(sectionId);
-      if (el) {
-        const parentDisclosure = el.closest("details.workspace-disclosure") as HTMLDetailsElement | null;
-        if (parentDisclosure && !parentDisclosure.open) {
-          parentDisclosure.open = true;
-        }
+  const topCatalogSearchRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const handleGlobalShortcuts = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey)) {
+        return;
       }
-      const allDisclosures = document.querySelectorAll("details.workspace-disclosure");
-      allDisclosures.forEach((d) => {
-        const htmlD = d as HTMLDetailsElement;
-        if (el && htmlD.contains(el)) {
-          htmlD.open = true;
-        }
-      });
-    }
-    const el = document.getElementById(sectionId);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
+      const key = event.key.toLowerCase();
+      if (key === "k") {
+        event.preventDefault();
+        topCatalogSearchRef.current?.focus();
+        topCatalogSearchRef.current?.select();
+      } else if (key === "b" && session) {
+        event.preventDefault();
+        setBarcodeScannerOpen(true);
+      }
+    };
+    window.addEventListener("keydown", handleGlobalShortcuts);
+    return () => window.removeEventListener("keydown", handleGlobalShortcuts);
+  }, [session]);
+
+  const navigateToSection = (sectionId: string) => {
+    setActiveNavTab(sectionId);
+    window.scrollTo({ top: 0, behavior: "auto" });
   };
   const [batchFormOpen, setBatchFormOpen] = useState(false);
   const [batchForm, setBatchForm] = useState<BatchForm>({
@@ -1832,11 +1951,16 @@ function App() {
   };
 
   const handleLogout = async () => {
+    const token = session?.token;
+    localStorage.removeItem("pharmasense-session");
+    setSession(null);
+    setForecastBaseline(null);
+    setForecastMl(null);
     try {
-      if (session) {
+      if (token) {
         const response = await apiFetch("/api/v1/auth/logout", {
           method: "POST",
-          headers: { Authorization: `Bearer ${session.token}` },
+          headers: { Authorization: `Bearer ${token}` },
         });
         if (!response.ok) {
           setLoginError(
@@ -1848,11 +1972,6 @@ function App() {
       setLoginError(
         "Signed out on this device, but server revocation could not be confirmed.",
       );
-    } finally {
-      localStorage.removeItem("pharmasense-session");
-      setSession(null);
-      setForecastBaseline(null);
-      setForecastMl(null);
     }
   };
 
@@ -2106,7 +2225,7 @@ function App() {
             </div>
 
             {loginError && (
-              <p role="alert" className="mb-4 rounded-2xl border border-red-200 bg-red-50 p-3 text-sm text-red-700">
+              <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                 {loginError}
               </p>
             )}
@@ -2115,14 +2234,14 @@ function App() {
               <div className="space-y-4">
                 <h3 className="text-lg font-semibold text-slate-900">Save your recovery codes</h3>
                 <p className="text-sm text-slate-600">Each code works once if you lose access to your authenticator. Store these somewhere private; they will not be shown again.</p>
-                <div className="grid grid-cols-2 gap-2 rounded-xl bg-slate-100 p-4 font-mono text-sm" aria-label="One-time MFA recovery codes">
+                <div className="grid grid-cols-2 gap-2 rounded-xl border border-slate-200 bg-white p-4 font-mono text-sm text-teal-700" aria-label="One-time MFA recovery codes">
                   {mfaFlow.recoveryCodes.map((code) => <span key={code}>{code}</span>)}
                 </div>
-                <label className="flex items-start gap-2 text-sm text-slate-700">
-                  <input type="checkbox" checked={recoveryCodesSaved} onChange={(event) => setRecoveryCodesSaved(event.target.checked)} className="mt-1" />
+                <label className="flex items-start gap-2 text-sm text-slate-600">
+                  <input type="checkbox" checked={recoveryCodesSaved} onChange={(event) => setRecoveryCodesSaved(event.target.checked)} className="mt-1 accent-teal-500" />
                   I saved these recovery codes in a secure place.
                 </label>
-                <button type="button" disabled={!recoveryCodesSaved} onClick={() => startAuthenticatedSession(mfaFlow.session)} className="w-full rounded-xl bg-cyan-700 px-4 py-3 font-semibold text-white disabled:opacity-50">Continue to PharmaSense</button>
+                <button type="button" disabled={!recoveryCodesSaved} onClick={() => startAuthenticatedSession(mfaFlow.session)} className="w-full rounded-xl bg-teal-600 px-4 py-3 font-semibold text-white transition hover:bg-teal-500 disabled:opacity-50">Continue to PharmaSense</button>
               </div>
             ) : mfaFlow ? (
               <form onSubmit={handleMfaSubmit} className="space-y-4">
@@ -2132,7 +2251,7 @@ function App() {
                     <p className="text-sm text-slate-600">Scan this QR code with your authenticator app, then enter its current six-digit code.</p>
                     <MfaQrCode value={mfaFlow.otpauthUrl} />
                     <p className="text-center text-xs font-medium text-slate-500">Can’t scan? Use the manual setup key below.</p>
-                    <div className="break-all rounded-xl bg-slate-100 p-3 font-mono text-sm" aria-label="Authenticator setup key">{mfaFlow.secret}</div>
+                    <div className="break-all rounded-xl border border-slate-200 bg-white p-3 font-mono text-sm text-teal-700" aria-label="Authenticator setup key">{mfaFlow.secret}</div>
                     <details className="text-xs text-slate-500"><summary className="cursor-pointer">Manual setup URI</summary><p className="mt-2 break-all">{mfaFlow.otpauthUrl}</p></details>
                   </>
                 ) : (
@@ -2141,24 +2260,24 @@ function App() {
                     <p className="text-sm text-slate-600">Enter the current code from your authenticator app or one of your unused recovery codes.</p>
                   </>
                 )}
-                <label className="block text-sm font-medium text-slate-700" htmlFor="mfa-code">
+                <label className="block text-sm font-medium text-slate-600" htmlFor="mfa-code">
                   {mfaFlow.stage === "setup" ? "Authenticator code" : "Authenticator or recovery code"}
-                  <input id="mfa-code" inputMode={mfaFlow.stage === "setup" ? "numeric" : "text"} autoCapitalize="characters" autoCorrect="off" autoComplete="one-time-code" value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 font-mono text-slate-900 outline-none focus:border-cyan-400 focus:bg-white focus:ring-4 focus:ring-cyan-100" required />
+                  <input id="mfa-code" inputMode={mfaFlow.stage === "setup" ? "numeric" : "text"} autoCapitalize="characters" autoCorrect="off" autoComplete="one-time-code" value={mfaCode} onChange={(event) => setMfaCode(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 font-mono text-slate-800 outline-none focus:border-teal-400" required />
                 </label>
-                <button type="submit" disabled={loggingIn} className="w-full rounded-xl bg-cyan-700 px-4 py-3 font-semibold text-white disabled:opacity-50">{loggingIn ? "Verifying..." : mfaFlow.stage === "setup" ? "Enable MFA" : "Verify and sign in"}</button>
-                <button type="button" onClick={() => { setMfaFlow(null); setMfaCode(""); setLoginError(""); }} className="w-full rounded-xl border border-slate-200 px-4 py-3 font-semibold text-slate-700">Back to sign in</button>
+                <button type="submit" disabled={loggingIn} className="w-full rounded-xl bg-teal-600 px-4 py-3 font-semibold text-white disabled:opacity-50">{loggingIn ? "Verifying..." : mfaFlow.stage === "setup" ? "Enable MFA" : "Verify and sign in"}</button>
+                <button type="button" onClick={() => { setMfaFlow(null); setMfaCode(""); setLoginError(""); }} className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 font-semibold text-slate-700 hover:bg-slate-100">Back to sign in</button>
               </form>
             ) : (
               <form onSubmit={handleLogin} className="space-y-4">
-                <label className="block text-sm font-medium text-slate-700" htmlFor="email">
+                <label className="block text-sm font-medium text-slate-600" htmlFor="email">
                   Email address
-                  <input id="email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-slate-900 shadow-sm outline-none transition focus:border-cyan-400 focus:bg-white focus:ring-4 focus:ring-cyan-100" required />
+                  <input id="email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-slate-800 shadow-sm outline-none transition focus:border-teal-400" required />
                 </label>
-                <label className="block text-sm font-medium text-slate-700" htmlFor="password">
+                <label className="block text-sm font-medium text-slate-600" htmlFor="password">
                   Password
-                  <input id="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-3 text-slate-900 shadow-sm outline-none transition focus:border-cyan-400 focus:bg-white focus:ring-4 focus:ring-cyan-100" required />
+                  <input id="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-slate-800 shadow-sm outline-none transition focus:border-teal-400" required />
                 </label>
-                <button type="submit" disabled={loggingIn} className="w-full rounded-xl bg-cyan-700 px-4 py-3 text-base font-semibold text-white shadow-sm transition hover:bg-cyan-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-cyan-700 disabled:cursor-not-allowed disabled:opacity-70">{loggingIn ? "Signing in..." : "Sign in to dashboard"}</button>
+                <button type="submit" disabled={loggingIn} className="w-full rounded-xl bg-teal-600 px-4 py-3 text-base font-semibold text-white shadow-sm transition hover:bg-teal-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-400 disabled:cursor-not-allowed disabled:opacity-70">{loggingIn ? "Signing in..." : "Sign in to dashboard"}</button>
               </form>
             )}
           </section>
@@ -2199,6 +2318,12 @@ function App() {
     "Inventory Manager",
     "Staff",
   ].includes(session.user.role);
+  const canAcknowledgeAlerts = [
+    "Admin",
+    "Pharmacist",
+    "Inventory Manager",
+    "Staff",
+  ].includes(session.user.role);
   const canViewAudit = ["Admin", "Inventory Manager"].includes(
     session.user.role,
   );
@@ -2208,6 +2333,7 @@ function App() {
     "Pharmacist",
     "Inventory Manager",
   ].includes(session.user.role);
+  const isReadOnlyRole = session.user.role === "Management";
   const filteredMedicines = medicines.filter((medicine) => {
     const search = medicineSearch.trim().toLowerCase();
     return (
@@ -2273,94 +2399,238 @@ function App() {
     }
   };
 
+  const isOverview = activeNavTab === "all";
+  const showOverviewOr = (...ids: string[]) =>
+    isOverview || ids.includes(activeNavTab);
+  const showOnly = (...ids: string[]) => ids.includes(activeNavTab);
+
+  const sidebarNavGroups: {
+    group: string;
+    items: { id: string; label: string; badge?: string }[];
+  }[] = [
+    {
+      group: "Workspace",
+      items: [{ id: "all", label: "Overview" }],
+    },
+    {
+      group: "01 · Operations",
+      items: [
+        {
+          id: "section-alerts",
+          label: "Alerts",
+          badge: alerts.length > 0 ? `${alerts.length}` : undefined,
+        },
+        {
+          id: "section-replenishment",
+          label: "Replenishment Queue",
+          badge: pendingReviewCount > 0 ? `${pendingReviewCount}` : undefined,
+        },
+      ],
+    },
+    {
+      group: "02 · Intelligence",
+      items: [
+        {
+          id: "section-forecast",
+          label: "Demand Forecast",
+          badge: queuedRiskCount > 0 ? `${queuedRiskCount}` : undefined,
+        },
+        {
+          id: "section-analytics",
+          label: "ML & Analytics",
+          badge: adminStatistics ? "Live" : undefined,
+        },
+      ],
+    },
+    {
+      group: "03 · Catalog",
+      items: [
+        {
+          id: "section-medicines",
+          label: "Formulary Catalog",
+          badge: `${medicines.length}`,
+        },
+      ],
+    },
+    {
+      group: "04 · Ledger & Admin",
+      items: [
+        { id: "section-categories", label: "Categories" },
+        { id: "section-suppliers", label: "Suppliers" },
+        { id: "section-purchases", label: "Purchase Orders" },
+        { id: "section-batches", label: "Batches & Expiry" },
+        { id: "section-transactions", label: "Stock Movements" },
+        ...(canViewAudit
+          ? [{ id: "section-audit", label: "Audit Trail" }]
+          : []),
+        ...(canManageUsers
+          ? [{ id: "section-users", label: "User Management" }]
+          : []),
+      ],
+    },
+  ];
+
   return (
-    <div className="dashboard-shell min-h-screen p-3 sm:p-5 lg:p-8">
-      {/* Top Clinical Telemetry Status Bar */}
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 px-1 py-1">
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20">
-            <span className="w-2 h-2 rounded-full bg-emerald-400"></span>
-            <span className="text-[11px] font-medium tracking-wide text-emerald-300">
-              Dispensary Active
-            </span>
-          </div>
-          <span className="text-xs text-slate-400 hidden md:inline">
-            Central Pharmacy Dispensary • Real-Time Inventory Control
-          </span>
-        </div>
-
-        <div className="flex items-center gap-2.5">
-          <div className="relative flex items-center">
-            <input
-              type="text"
-              value={medicineSearch}
-              onChange={(e) => {
-                setMedicineSearch(e.target.value);
-                const el = document.getElementById("section-medicines");
-                if (el && e.target.value.length > 0) {
-                  el.scrollIntoView({ behavior: "smooth", block: "start" });
-                }
-              }}
-              placeholder="Search catalog (Cmd+K)..."
-              className="w-48 sm:w-64 pl-3 pr-10 py-1.5 text-xs rounded-lg border border-slate-700 bg-slate-900/80 text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-teal-400"
-            />
-            <kbd className="absolute right-2 px-1.5 py-0.5 text-[9px] font-mono text-slate-400 bg-slate-800 border border-slate-700 rounded pointer-events-none">
-              ⌘K
-            </kbd>
-          </div>
-          <button
-            type="button"
-            onClick={() => setBarcodeScannerOpen(true)}
-            className="scan-code-button flex items-center gap-1.5 text-xs font-medium"
-            title="Scan Barcode (Cmd+B)"
-          >
-            <span>📷</span>
-            <span className="hidden sm:inline">Scan Barcode</span>
-            <span className="text-[9px] font-mono px-1 rounded bg-slate-800 border border-slate-700 text-slate-400">⌘B</span>
-          </button>
-        </div>
-      </div>
-
-      <header className="dashboard-header mb-6 border border-slate-700/60 bg-slate-900/90 p-5 shadow-xl md:p-6 backdrop-blur-xl">
-        <div className="flex flex-col gap-5 xl:flex-row xl:items-center xl:justify-between">
-          <div>
-            <div className="mb-3 inline-flex items-center gap-2 rounded-full border border-slate-700/80 bg-slate-800/80 px-3 py-0.5 text-[11px] font-medium tracking-wide text-slate-300">
-              PharmaSense Enterprise
+    <div className="dashboard-shell min-h-screen">
+      <div className="dashboard-layout">
+        <aside className="telemetry-sidebar">
+          <div className="flex flex-col flex-1 min-h-0">
+            <div className="flex items-center gap-2.5 px-4 py-3.5 lg:border-b lg:border-slate-200 shrink-0">
+              <div className="auth-mark shrink-0">
+                <span />
+                <span />
+                <span />
+              </div>
+              <div className="min-w-0">
+                <p className="text-sm font-bold text-slate-900 tracking-tight truncate">
+                  PharmaSense
+                </p>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                  <span className="text-[11px] font-medium text-slate-500 truncate">
+                    Dispensary Active
+                  </span>
+                </div>
+              </div>
             </div>
-            <h1 className="text-2xl font-black text-white md:text-3xl tracking-tight">
+
+            <nav aria-label="Workspace navigation" className="telemetry-sidebar-nav">
+              {sidebarNavGroups.map((group) => (
+                <div key={group.group} className="contents lg:block">
+                  <p className="telemetry-sidebar-group-label">{group.group}</p>
+                  {group.items.map((tab) => (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => navigateToSection(tab.id)}
+                      className={`sidebar-nav-item ${
+                        activeNavTab === tab.id ? "active" : ""
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span className={activeNavTab === tab.id ? "text-teal-700" : "text-slate-400"}>
+                          <NavIcon id={tab.id} />
+                        </span>
+                        <span className="truncate">{tab.label}</span>
+                      </span>
+                      {tab.badge && (
+                        <span
+                          className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
+                            tab.id === "section-alerts"
+                              ? "bg-rose-50 text-rose-700 border border-rose-200"
+                              : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {tab.badge}
+                        </span>
+                      )}
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </nav>
+          </div>
+
+          <div className="hidden lg:flex items-center gap-2.5 shrink-0 border-t border-slate-200 bg-white px-4 py-3">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700">
+              {session.user.name
+                .split(" ")
+                .map((part) => part.charAt(0))
+                .join("")
+                .slice(0, 2)
+                .toUpperCase()}
+            </div>
+            <div className="min-w-0">
+              <p className="text-xs font-semibold text-slate-900 truncate">
+                {session.user.name}
+              </p>
+              <p className="text-[11px] text-slate-500 truncate">
+                {session.user.role}
+              </p>
+            </div>
+          </div>
+        </aside>
+
+        <div className="dashboard-main">
+      {barcodeScannerOpen && !formOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4 sm:p-6"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setBarcodeScannerOpen(false);
+          }}
+        >
+          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
+            <BarcodeScanner
+              onDetected={(value) => {
+                setMedicineSearch(value);
+                setBarcodeScannerOpen(false);
+                navigateToSection("section-medicines");
+              }}
+              onClose={() => setBarcodeScannerOpen(false)}
+            />
+          </div>
+        </div>
+      )}
+
+      <header className="dashboard-header px-4 py-3 sm:px-6">
+        <div className="max-w-[1400px] mx-auto flex flex-col gap-2.5 lg:flex-row lg:items-center lg:justify-between">
+          <div className="flex flex-wrap items-center gap-2.5 min-w-0">
+            <h1 className="text-base font-semibold text-slate-900 sm:text-lg tracking-tight whitespace-nowrap">
               Inventory command center
             </h1>
-            <p className="mt-1 text-sm text-slate-400">
-              Formulary stock control, batch lot tracking, and demand replenishment forecasting
-            </p>
-            <p
-              className={`mt-3 max-w-2xl text-sm font-medium ${roleMeta.accent}`}
+            <span
+              className={`inline-flex rounded-md border px-2 py-0.5 text-[11px] font-semibold ${roleMeta.tone}`}
             >
-              {roleMeta.description}
-            </p>
+              {session.user.role}
+            </span>
+            <span className="hidden sm:inline text-xs text-slate-500 truncate">
+              {roleMeta.accessLabel}
+            </span>
           </div>
 
-          <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-            <div className="flex items-center gap-3 rounded-2xl border border-slate-700/80 bg-slate-800/80 px-3 py-2 shadow-sm">
-              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-teal-500 to-indigo-600 font-bold text-white shadow-md shadow-teal-500/20">
-                {session.user.name.charAt(0).toUpperCase()}
-              </div>
-              <div className="text-left">
-                <p className="text-sm font-semibold text-white">
-                  {session.user.name}
-                </p>
-                <span
-                  className={`inline-flex rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.18em] ${roleMeta.tone}`}
-                >
-                  {session.user.role}
-                </span>
-              </div>
+          <div className="flex flex-wrap lg:flex-nowrap items-center gap-2">
+            <div className="relative flex items-center">
+              <svg className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="11" cy="11" r="8" />
+                <line x1="21" y1="21" x2="16.65" y2="16.65" />
+              </svg>
+              <input
+                ref={topCatalogSearchRef}
+                type="text"
+                value={medicineSearch}
+                onChange={(e) => {
+                  setMedicineSearch(e.target.value);
+                  if (e.target.value.length > 0 && activeNavTab !== "section-medicines") {
+                    navigateToSection("section-medicines");
+                  }
+                }}
+                placeholder="Search catalog (Cmd+K)..."
+                className="catalog-search-input w-52 sm:w-60 text-xs rounded-lg border border-slate-200 bg-white text-slate-800 placeholder:text-slate-400 focus:outline-none focus:border-teal-600"
+              />
+              <kbd className="absolute right-1.5 px-1 py-0.5 text-[9px] font-mono text-slate-400 bg-slate-50 border border-slate-200 rounded pointer-events-none">
+                ⌘K
+              </kbd>
             </div>
-
+            <button
+              type="button"
+              onClick={() => setBarcodeScannerOpen(true)}
+              className="scan-code-button flex items-center gap-1.5 text-xs font-medium whitespace-nowrap"
+              title="Scan Barcode (Cmd+B)"
+            >
+              <svg className="w-3.5 h-3.5 text-slate-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+                <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+                <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+                <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+                <line x1="7" y1="12" x2="17" y2="12" />
+              </svg>
+              <span className="hidden sm:inline">Scan Barcode</span>
+              <span className="text-[9px] font-mono px-1 rounded bg-slate-100 border border-slate-200 text-slate-500">⌘B</span>
+            </button>
             <button
               onClick={() => setAccountSettingsOpen((isOpen) => !isOpen)}
               aria-expanded={accountSettingsOpen}
-              className="rounded-xl border border-slate-700/80 bg-slate-800/80 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-700/80 hover:text-white"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition hover:bg-slate-50 hover:text-slate-900"
             >
               Account settings
             </button>
@@ -2374,13 +2644,13 @@ function App() {
                 });
                 setPasswordChangeOpen(true);
               }}
-              className="rounded-xl border border-slate-700/80 bg-slate-800/80 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-700/80 hover:text-white"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition hover:bg-slate-50 hover:text-slate-900"
             >
               Change password
             </button>
             <button
               onClick={() => void handleLogout()}
-              className="rounded-xl border border-slate-700/80 bg-slate-800/80 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-700/80 hover:text-white"
+              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition hover:bg-slate-50 hover:text-slate-900"
             >
               Sign out
             </button>
@@ -2390,15 +2660,15 @@ function App() {
         {accountSettingsOpen && (
           <section
             aria-label="Account settings"
-            className="mt-5 border-t border-slate-700/60 pt-5"
+            className="max-w-[1400px] mx-auto mt-3 border-t border-slate-200 pt-3"
           >
-            <div className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
+            <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
               <div>
-                <h2 className="text-lg font-bold text-white tracking-tight">
+                <h2 className="text-sm font-semibold text-slate-900">
                   Account settings
                 </h2>
-                <p className="mt-1 text-sm text-slate-400">
-                  Review the identity and permissions attached to this session.
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {roleMeta.description}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
@@ -2411,7 +2681,7 @@ function App() {
                     });
                     setProfileEditOpen(true);
                   }}
-                  className="rounded-xl border border-slate-700/80 bg-slate-800/80 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-700/80 hover:text-white"
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
                 >
                   Edit profile
                 </button>
@@ -2425,187 +2695,168 @@ function App() {
                     });
                     setPasswordChangeOpen(true);
                   }}
-                  className="rounded-xl border border-slate-700/80 bg-slate-800/80 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-700/80 hover:text-white"
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
                 >
                   Change password
                 </button>
               </div>
             </div>
-            <dl className="mt-4 grid gap-3 sm:grid-cols-3">
-              <div className="rounded-xl border border-slate-700/70 bg-slate-800/70 p-4 shadow-sm">
-                <dt className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <dl className="mt-3 grid gap-3 sm:grid-cols-3">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   Name
                 </dt>
-                <dd className="mt-1 font-semibold text-white">
+                <dd className="mt-0.5 text-sm font-semibold text-slate-900">
                   {session.user.name}
                 </dd>
               </div>
-              <div className="rounded-xl border border-slate-700/70 bg-slate-800/70 p-4 shadow-sm">
-                <dt className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   Email
                 </dt>
-                <dd className="mt-1 break-words font-semibold text-white">
+                <dd className="mt-0.5 text-sm break-words font-semibold text-slate-900">
                   {session.user.email ?? "Not provided by the API"}
                 </dd>
               </div>
-              <div className="rounded-xl border border-slate-700/70 bg-slate-800/70 p-4 shadow-sm">
-                <dt className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
                   Role and access
                 </dt>
-                <dd className="mt-1 font-semibold text-emerald-400">
+                <dd className="mt-0.5 text-sm font-semibold text-teal-700">
                   {session.user.role}
                 </dd>
               </div>
             </dl>
           </section>
         )}
-
-        <div className="dashboard-actions mt-5 flex flex-wrap items-center gap-3">
-          {canWriteMedicines && (
-            <button
-              onClick={openCreateForm}
-              className="rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition border border-emerald-500/50"
-            >
-              + Add Medicine
-            </button>
-          )}
-          {canReceiveStock && (
-            <button
-              onClick={openCreatePurchaseForm}
-              disabled={medicines.length === 0 || suppliers.length === 0}
-              className="rounded-xl border border-slate-700/80 bg-slate-800/80 hover:bg-slate-700 hover:text-white px-4 py-2.5 text-sm font-semibold text-slate-200 transition disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              Receive purchase
-            </button>
-          )}
-          {canReceiveStock && (
-            <button
-              onClick={openCreateBatchForm}
-              disabled={medicines.length === 0 || suppliers.length === 0}
-              className="rounded-xl border border-slate-700/80 bg-slate-800/80 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-700/80 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              Receive stock
-            </button>
-          )}
-          {canManageSuppliers && (
-            <button
-              onClick={openCreateSupplierForm}
-              className="rounded-xl border border-slate-700/80 bg-slate-800/80 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-700/80 hover:text-white"
-            >
-              + Supplier
-            </button>
-          )}
-          {canWriteMedicines && (
-            <button
-              onClick={() => {
-                setEditingCategory(null);
-                setCategoryForm({ name: "", description: "" });
-                setFormError("");
-                setCategoryFormOpen(true);
-              }}
-              className="rounded-xl border border-slate-700/80 bg-slate-800/80 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-700/80 hover:text-white"
-            >
-              + Category
-            </button>
-          )}
-          {canManageUsers && (
-            <button
-              onClick={openCreateUserForm}
-              disabled={managedRoles.length === 0}
-              aria-label="Add a new user"
-              className="rounded-xl border border-slate-700/80 bg-slate-800/80 px-4 py-2.5 text-sm font-semibold text-slate-200 transition hover:border-slate-600 hover:bg-slate-700/80 hover:text-white disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              Add user
-            </button>
-          )}
-        </div>
-
-        <section className="role-workspace-panel mt-6 border border-slate-700/60 bg-slate-950/60 rounded-xl" aria-label="Role workspace">
-          <div>
-            <p className="role-workspace-eyebrow">Operational scope</p>
-            <h2 className="mt-1 text-lg font-bold text-white">
-              {roleMeta.workspace}
-            </h2>
-            <p className="mt-1 text-sm text-slate-400">
-              Your dashboard is organized around the work available to the{" "}
-              {session.user.role.toLowerCase()} role.
-            </p>
-          </div>
-          <ul className="role-priority-list" aria-label={`${session.user.role} priorities`}>
-            {roleMeta.priorities.map((priority) => (
-              <li key={priority} className="flex gap-2 items-center text-xs text-slate-300 px-3 py-2 rounded-lg bg-slate-900/80 border border-slate-700/60">
-                <span aria-hidden="true" className="text-emerald-400 font-bold">✓</span>
-                {priority}
-              </li>
-            ))}
-          </ul>
-        </section>
-
-        {/* Workspace Navigation Quick Jump Strip */}
-        <nav aria-label="Workspace navigation" className="mt-5 flex items-center gap-2 overflow-x-auto pt-4 border-t border-slate-700/50">
-          {[
-            { id: "all", label: "Overview", icon: "•" },
-            { id: "section-forecast", label: "Demand Forecast", icon: "•", badge: queuedRiskCount > 0 ? `${queuedRiskCount}` : undefined },
-            { id: "section-alerts", label: "Alerts", icon: "•", badge: alerts.length > 0 ? `${alerts.length}` : undefined },
-            { id: "section-replenishment", label: "Replenishment Queue", icon: "•", badge: pendingReviewCount > 0 ? `${pendingReviewCount}` : undefined },
-            { id: "section-medicines", label: "Formulary Catalog", icon: "•", badge: `${medicines.length}` },
-            { id: "section-analytics", label: "Inventory Analytics", icon: "•", badge: adminStatistics ? "Live" : undefined, inside: true },
-            { id: "section-batches", label: "Batches & Expiry", icon: "•", inside: true },
-            { id: "section-purchases", label: "Purchase Orders", icon: "•", inside: true },
-            { id: "section-transactions", label: "Stock Movements", icon: "•", inside: true },
-            ...(canViewAudit ? [{ id: "section-audit", label: "Audit Trail", icon: "•", inside: true }] : []),
-            ...(canManageUsers ? [{ id: "section-users", label: "User Management", icon: "•", inside: true }] : []),
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => navigateToSection(tab.id, tab.inside)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold whitespace-nowrap transition-all ${
-                activeNavTab === tab.id
-                  ? "bg-teal-500/20 text-teal-300 border border-teal-500/40 shadow-sm"
-                  : "bg-slate-800/60 text-slate-300 hover:bg-slate-800 border border-slate-700/60 hover:text-white"
-              }`}
-            >
-              <span>{tab.icon}</span>
-              <span>{tab.label}</span>
-              {tab.badge && (
-                <span className="px-1.5 py-0.2 rounded-full text-[10px] font-medium bg-teal-500/20 text-teal-300 border border-teal-500/30">
-                  {tab.badge}
-                </span>
-              )}
-            </button>
-          ))}
-        </nav>
       </header>
 
+          <div className="dashboard-container p-4 sm:p-5 lg:p-6">
+        {(canWriteMedicines || canReceiveStock || canManageSuppliers || canManageUsers) && (
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              {canWriteMedicines && (
+                <button
+                  onClick={openCreateForm}
+                  className="rounded-lg bg-teal-700 hover:bg-teal-800 px-3.5 py-1.5 text-xs font-semibold text-white transition border border-teal-700"
+                >
+                  + Add Medicine
+                </button>
+              )}
+              {canReceiveStock && (
+                <button
+                  onClick={openCreatePurchaseForm}
+                  disabled={medicines.length === 0 || suppliers.length === 0}
+                  className="rounded-lg border border-slate-200 bg-white hover:bg-slate-50 hover:text-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 transition disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  Receive purchase
+                </button>
+              )}
+              {canReceiveStock && (
+                <button
+                  onClick={openCreateBatchForm}
+                  disabled={medicines.length === 0 || suppliers.length === 0}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  Receive stock
+                </button>
+              )}
+              {canManageSuppliers && (
+                <button
+                  onClick={openCreateSupplierForm}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
+                >
+                  + Supplier
+                </button>
+              )}
+              {canWriteMedicines && (
+                <button
+                  onClick={() => {
+                    setEditingCategory(null);
+                    setCategoryForm({ name: "", description: "" });
+                    setFormError("");
+                    setCategoryFormOpen(true);
+                  }}
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
+                >
+                  + Category
+                </button>
+              )}
+              {canManageUsers && (
+                <button
+                  onClick={openCreateUserForm}
+                  disabled={managedRoles.length === 0}
+                  aria-label="Add a new user"
+                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45"
+                >
+                  Add user
+                </button>
+              )}
+            </div>
+            <span className="hidden md:inline text-xs text-slate-500">
+              {medicines.length} SKUs · {batches.length} batches · {purchases.length} purchases
+            </span>
+          </div>
+        )}
+
+      {!isOverview && (
+        <div className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs text-slate-600">
+          <span>Viewing isolated workspace section.</span>
+          <button
+            type="button"
+            onClick={() => navigateToSection("all")}
+            className="rounded-lg border border-teal-200 bg-teal-50 px-2.5 py-1 font-semibold text-teal-700 hover:bg-teal-100"
+          >
+            Back to Overview
+          </button>
+        </div>
+      )}
+
+      {error && (
+        <div role="alert" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
+          <span>{error}</span>
+          <button
+            type="button"
+            onClick={() => setError("")}
+            className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
       {stockFormOpen && (
-        <div className="fixed inset-0 z-10 bg-gray-900/40 flex items-center justify-center p-6"
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4 sm:p-6"
           onClick={(e) => {
             if (e.target === e.currentTarget) setStockFormOpen(false);
           }}
         >
           <form
             onSubmit={handleStockSave}
-            className="w-full max-w-lg bg-white rounded-xl shadow-xl p-6"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="stock-form-title"
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
           >
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-bold text-gray-900">
+            <div className="flex items-center justify-between mb-5 border-b border-slate-200 pb-4">
+              <h2 id="stock-form-title" className="text-xl font-bold text-slate-900">
                 {stockForm.type === "OUT" ? "Issue stock" : "Adjust stock"}
               </h2>
               <button
                 type="button"
                 onClick={() => setStockFormOpen(false)}
-                className="text-gray-500 hover:text-gray-900"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               >
                 Close
               </button>
             </div>
             {formError && (
-              <p className="mb-4 p-3 rounded bg-red-50 text-red-700">
+              <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                 {formError}
               </p>
             )}
-            <p className="text-sm text-slate-300 mb-4">
+            <p className="text-sm text-teal-700 font-medium mb-4">
               {
                 batches.find((batch) => String(batch.id) === stockForm.batchId)
                   ?.medicine.genericName
@@ -2616,7 +2867,7 @@ function App() {
                   ?.batchNumber
               }
             </p>
-            <label className="block text-sm font-medium text-gray-700 mb-4">
+            <label className="block text-sm font-medium text-slate-600 mb-4">
               {stockForm.type === "ADJ"
                 ? "Adjustment quantity (+/-)"
                 : "Quantity issued"}
@@ -2627,34 +2878,34 @@ function App() {
                 onChange={(event) =>
                   setStockForm({ ...stockForm, quantity: event.target.value })
                 }
-                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                 required
               />
             </label>
-            <label className="block text-sm font-medium text-gray-700">
+            <label className="block text-sm font-medium text-slate-600">
               Reason or notes
               <textarea
                 value={stockForm.notes}
                 onChange={(event) =>
                   setStockForm({ ...stockForm, notes: event.target.value })
                 }
-                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                 rows={3}
                 required
               />
             </label>
-            <div className="flex justify-end gap-3 mt-6">
+            <div className="flex justify-end gap-3 mt-6 pt-4 border-t border-slate-200">
               <button
                 type="button"
                 onClick={() => setStockFormOpen(false)}
-                className="px-4 py-2 text-slate-300 text-sm font-medium hover:text-white rounded-lg transition"
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="bg-blue-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-blue-700 disabled:opacity-50"
+                className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
               >
                 {saving ? "Saving..." : "Save movement"}
               </button>
@@ -2664,40 +2915,44 @@ function App() {
       )}
 
       {purchaseFormOpen && (
-        <div className="fixed inset-0 z-10 bg-gray-900/40 flex items-center justify-center p-6"
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4 sm:p-6"
           onClick={(e) => {
             if (e.target === e.currentTarget) setPurchaseFormOpen(false);
           }}
         >
           <form
             onSubmit={handlePurchaseSave}
-            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-xl bg-white p-6 shadow-xl"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="purchase-form-title"
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
           >
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-bold text-gray-900">
+            <div className="flex items-center justify-between mb-5 border-b border-slate-200 pb-4">
+              <h2 id="purchase-form-title" className="text-xl font-bold text-slate-900">
                 Receive purchase
               </h2>
               <button
                 type="button"
                 onClick={() => setPurchaseFormOpen(false)}
-                className="text-gray-500 hover:text-gray-900"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               >
                 Close
               </button>
             </div>
             {formError && (
-              <p className="mb-4 p-3 rounded bg-red-50 text-red-700">
+              <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                 {formError}
               </p>
             )}
-            <label className="block text-sm font-medium text-gray-700">
+            <label className="block text-sm font-medium text-slate-600">
               Supplier
               <select
                 value={purchaseForm.supplierId}
                 onChange={(event) =>
                   setPurchaseForm({ ...purchaseForm, supplierId: event.target.value })
                 }
-                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                 required
               >
                 {suppliers.map((supplier) => (
@@ -2710,9 +2965,9 @@ function App() {
 
             <div className="mt-5 space-y-4">
               {purchaseForm.items.map((item, index) => (
-                <fieldset key={index} className="rounded-xl border border-gray-200 p-4">
+                <fieldset key={index} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
                   <div className="mb-4 flex items-center justify-between">
-                    <legend className="font-semibold text-gray-900">Line item {index + 1}</legend>
+                    <legend className="font-semibold text-slate-900">Line item {index + 1}</legend>
                     {purchaseForm.items.length > 1 && (
                       <button
                         type="button"
@@ -2720,19 +2975,19 @@ function App() {
                           ...current,
                           items: current.items.filter((_, itemIndex) => itemIndex !== index),
                         }))}
-                        className="text-sm font-medium text-red-700 hover:text-red-900"
+                        className="text-sm font-medium text-rose-600 hover:text-rose-700"
                       >
                         Remove item
                       </button>
                     )}
                   </div>
                   <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                    <label className="text-sm font-medium text-gray-700">
+                    <label className="text-sm font-medium text-slate-600">
                       Medicine
                       <select
                         value={item.medicineId}
                         onChange={(event) => updatePurchaseItem(index, "medicineId", event.target.value)}
-                        className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2"
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
                         required
                       >
                         <option value="" disabled>Select medicine</option>
@@ -2743,29 +2998,29 @@ function App() {
                         ))}
                       </select>
                     </label>
-                    <label className="text-sm font-medium text-gray-700">
+                    <label className="text-sm font-medium text-slate-600">
                       Batch number
-                      <input value={item.batchNumber} onChange={(event) => updatePurchaseItem(index, "batchNumber", event.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2" required />
+                      <input value={item.batchNumber} onChange={(event) => updatePurchaseItem(index, "batchNumber", event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2" required />
                     </label>
-                    <label className="text-sm font-medium text-gray-700">
+                    <label className="text-sm font-medium text-slate-600">
                       Quantity received
-                      <input type="number" min="1" value={item.quantity} onChange={(event) => updatePurchaseItem(index, "quantity", event.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2" required />
+                      <input type="number" min="1" value={item.quantity} onChange={(event) => updatePurchaseItem(index, "quantity", event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2" required />
                     </label>
-                    <label className="text-sm font-medium text-gray-700">
+                    <label className="text-sm font-medium text-slate-600">
                       Manufacturing date
-                      <input type="date" value={item.mfgDate} onChange={(event) => updatePurchaseItem(index, "mfgDate", event.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2" required />
+                      <input type="date" value={item.mfgDate} onChange={(event) => updatePurchaseItem(index, "mfgDate", event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2" required />
                     </label>
-                    <label className="text-sm font-medium text-gray-700">
+                    <label className="text-sm font-medium text-slate-600">
                       Expiry date
-                      <input type="date" value={item.expiryDate} onChange={(event) => updatePurchaseItem(index, "expiryDate", event.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2" required />
+                      <input type="date" value={item.expiryDate} onChange={(event) => updatePurchaseItem(index, "expiryDate", event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2" required />
                     </label>
-                    <label className="text-sm font-medium text-gray-700">
+                    <label className="text-sm font-medium text-slate-600">
                       Purchase price per unit
-                      <input type="number" min="0" step="0.01" value={item.purchasePrice} onChange={(event) => updatePurchaseItem(index, "purchasePrice", event.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2" required />
+                      <input type="number" min="0" step="0.01" value={item.purchasePrice} onChange={(event) => updatePurchaseItem(index, "purchasePrice", event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2" required />
                     </label>
-                    <label className="text-sm font-medium text-gray-700">
+                    <label className="text-sm font-medium text-slate-600">
                       Selling price per unit
-                      <input type="number" min="0" step="0.01" value={item.sellingPrice} onChange={(event) => updatePurchaseItem(index, "sellingPrice", event.target.value)} className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2" required />
+                      <input type="number" min="0" step="0.01" value={item.sellingPrice} onChange={(event) => updatePurchaseItem(index, "sellingPrice", event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2" required />
                     </label>
                   </div>
                 </fieldset>
@@ -2777,12 +3032,12 @@ function App() {
                   items: [...current.items, emptyPurchaseLine(medicines[0] ? String(medicines[0].id) : "")],
                 }))}
                 disabled={purchaseForm.items.length >= 100}
-                className="rounded-lg border border-blue-200 px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:opacity-50"
+                className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-sm font-semibold text-teal-700 hover:bg-teal-50 disabled:opacity-50"
               >
                 Add line item
               </button>
             </div>
-            <label className="block text-sm font-medium text-gray-700 mt-4">
+            <label className="block text-sm font-medium text-slate-600 mt-4">
               Purchase notes
               <textarea
                 value={purchaseForm.notes}
@@ -2792,15 +3047,15 @@ function App() {
                     notes: event.target.value,
                   })
                 }
-                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                 rows={2}
               />
             </label>
-            <div className="flex justify-end gap-3 mt-6">
+            <div className="flex flex-wrap justify-end gap-3 mt-6 pt-4 border-t border-slate-200">
               <button
                 type="button"
                 onClick={() => setPurchaseFormOpen(false)}
-                className="px-4 py-2 text-slate-300 text-sm font-medium hover:text-white rounded-lg transition"
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
               >
                 Cancel
               </button>
@@ -2808,7 +3063,7 @@ function App() {
                 type="submit"
                 value="draft"
                 disabled={saving}
-                className="rounded-lg border border-gray-300 px-4 py-2 font-medium text-gray-700 hover:bg-gray-50 disabled:opacity-50"
+                className="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50"
               >
                 {saving ? "Saving..." : "Save as draft"}
               </button>
@@ -2816,7 +3071,7 @@ function App() {
                 type="submit"
                 value="receive"
                 disabled={saving}
-                className="bg-blue-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-blue-700 disabled:opacity-50"
+                className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
               >
                 {saving ? "Receiving..." : "Create and receive"}
               </button>
@@ -2826,34 +3081,38 @@ function App() {
       )}
 
       {batchFormOpen && (
-        <div className="fixed inset-0 z-10 bg-gray-900/40 flex items-center justify-center p-6"
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4 sm:p-6"
           onClick={(e) => {
             if (e.target === e.currentTarget) setBatchFormOpen(false);
           }}
         >
           <form
             onSubmit={handleBatchSave}
-            className="w-full max-w-2xl bg-white rounded-xl shadow-xl p-6"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="batch-form-title"
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
           >
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-bold text-gray-900">
+            <div className="flex items-center justify-between mb-5 border-b border-slate-200 pb-4">
+              <h2 id="batch-form-title" className="text-xl font-bold text-slate-900">
                 Receive stock batch
               </h2>
               <button
                 type="button"
                 onClick={() => setBatchFormOpen(false)}
-                className="text-gray-500 hover:text-gray-900"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               >
                 Close
               </button>
             </div>
             {formError && (
-              <p className="mb-4 p-3 rounded bg-red-50 text-red-700">
+              <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                 {formError}
               </p>
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <label className="text-sm font-medium text-gray-700">
+              <label className="text-sm font-medium text-slate-600">
                 Medicine
                 <select
                   value={batchForm.medicineId}
@@ -2863,7 +3122,7 @@ function App() {
                       medicineId: event.target.value,
                     })
                   }
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                   required
                 >
                   <option value="" disabled>
@@ -2876,7 +3135,7 @@ function App() {
                   ))}
                 </select>
               </label>
-              <label className="text-sm font-medium text-gray-700">
+              <label className="text-sm font-medium text-slate-600">
                 Supplier
                 <select
                   value={batchForm.supplierId}
@@ -2886,7 +3145,7 @@ function App() {
                       supplierId: event.target.value,
                     })
                   }
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                   required
                 >
                   <option value="" disabled>
@@ -2899,7 +3158,7 @@ function App() {
                   ))}
                 </select>
               </label>
-              <label className="text-sm font-medium text-gray-700">
+              <label className="text-sm font-medium text-slate-600">
                 Batch number
                 <input
                   value={batchForm.batchNumber}
@@ -2909,11 +3168,11 @@ function App() {
                       batchNumber: event.target.value,
                     })
                   }
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                   required
                 />
               </label>
-              <label className="text-sm font-medium text-gray-700">
+              <label className="text-sm font-medium text-slate-600">
                 Quantity received
                 <input
                   type="number"
@@ -2922,11 +3181,11 @@ function App() {
                   onChange={(event) =>
                     setBatchForm({ ...batchForm, quantity: event.target.value })
                   }
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                   required
                 />
               </label>
-              <label className="text-sm font-medium text-gray-700">
+              <label className="text-sm font-medium text-slate-600">
                 Manufacturing date
                 <input
                   type="date"
@@ -2934,11 +3193,11 @@ function App() {
                   onChange={(event) =>
                     setBatchForm({ ...batchForm, mfgDate: event.target.value })
                   }
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                   required
                 />
               </label>
-              <label className="text-sm font-medium text-gray-700">
+              <label className="text-sm font-medium text-slate-600">
                 Expiry date
                 <input
                   type="date"
@@ -2949,11 +3208,11 @@ function App() {
                       expiryDate: event.target.value,
                     })
                   }
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                   required
                 />
               </label>
-              <label className="text-sm font-medium text-gray-700">
+              <label className="text-sm font-medium text-slate-600">
                 Purchase price per unit
                 <input
                   type="number"
@@ -2966,11 +3225,11 @@ function App() {
                       purchasePrice: event.target.value,
                     })
                   }
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                   required
                 />
               </label>
-              <label className="text-sm font-medium text-gray-700">
+              <label className="text-sm font-medium text-slate-600">
                 Selling price per unit
                 <input
                   type="number"
@@ -2983,23 +3242,23 @@ function App() {
                       sellingPrice: event.target.value,
                     })
                   }
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                   required
                 />
               </label>
             </div>
-            <div className="flex justify-end gap-3 mt-6">
+            <div className="flex justify-end gap-3 mt-6 pt-4 border-t border-slate-200">
               <button
                 type="button"
                 onClick={() => setBatchFormOpen(false)}
-                className="px-4 py-2 text-slate-300 text-sm font-medium hover:text-white rounded-lg transition"
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="bg-blue-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-blue-700 disabled:opacity-50"
+                className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
               >
                 {saving ? "Receiving..." : "Receive stock"}
               </button>
@@ -3010,9 +3269,8 @@ function App() {
 
       {userFormOpen && (
         <div
-          className="fixed inset-0 z-20 flex items-center justify-center bg-slate-950/40 p-4"
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
           role="presentation"
-        
           onClick={(e) => {
             if (e.target === e.currentTarget) setUserFormOpen(false);
           }}
@@ -3028,9 +3286,9 @@ function App() {
             aria-labelledby="user-form-title"
             aria-modal="true"
             role="dialog"
-            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-xl bg-white p-6 shadow-xl"
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
           >
-            <div className="mb-6 flex items-center justify-between">
+            <div className="mb-5 flex items-center justify-between border-b border-slate-200 pb-4">
               <h2
                 id="user-form-title"
                 className="text-xl font-bold text-slate-900"
@@ -3040,7 +3298,7 @@ function App() {
               <button
                 type="button"
                 onClick={() => setUserFormOpen(false)}
-                className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               >
                 Close
               </button>
@@ -3048,13 +3306,13 @@ function App() {
             {formError && (
               <p
                 role="alert"
-                className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700"
+                className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"
               >
                 {formError}
               </p>
             )}
             <div className="space-y-4">
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-slate-600">
                 Name
                 <input
                   value={userForm.name}
@@ -3062,11 +3320,11 @@ function App() {
                     setUserForm({ ...userForm, name: event.target.value })
                   }
                   autoComplete="name"
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
                   required
                 />
               </label>
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-slate-600">
                 Email
                 <input
                   type="email"
@@ -3075,18 +3333,18 @@ function App() {
                     setUserForm({ ...userForm, email: event.target.value })
                   }
                   autoComplete="email"
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
                   required
                 />
               </label>
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-slate-600">
                 Role
                 <select
                   value={userForm.roleId}
                   onChange={(event) =>
                     setUserForm({ ...userForm, roleId: event.target.value })
                   }
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
                   required
                 >
                   <option value="" disabled>
@@ -3100,7 +3358,7 @@ function App() {
                 </select>
               </label>
               {editingUser && (
-                <label className="flex items-start gap-3 rounded-lg border border-slate-200 p-3 text-sm font-medium text-slate-700">
+                <label className="flex items-start gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm font-medium text-slate-600">
                   <input
                     type="checkbox"
                     checked={userForm.active}
@@ -3115,7 +3373,7 @@ function App() {
                     onChange={(event) =>
                       setUserForm({ ...userForm, active: event.target.checked })
                     }
-                    className="mt-0.5 h-4 w-4"
+                    className="mt-0.5 h-4 w-4 accent-teal-500"
                   />
                   <span>
                     Account active
@@ -3127,14 +3385,14 @@ function App() {
                 </label>
               )}
               {editingUser && (
-                <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 p-3 text-sm">
-                  <span className="text-slate-700">Authenticator MFA: {editingUser.mfaEnabled ? "enabled" : "not enrolled"}</span>
+                <div className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 bg-slate-50 p-3 text-sm">
+                  <span className="text-slate-600">Authenticator MFA: {editingUser.mfaEnabled ? "enabled" : "not enrolled"}</span>
                   {editingUser.mfaEnabled && editingUser.id !== session.user.id && (
-                    <button type="button" onClick={() => void handleUserMfaReset()} disabled={saving} className="rounded-lg border border-amber-300 px-3 py-2 font-semibold text-amber-800 disabled:opacity-50">Reset MFA</button>
+                    <button type="button" onClick={() => void handleUserMfaReset()} disabled={saving} className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 font-semibold text-amber-700 hover:bg-amber-100 disabled:opacity-50">Reset MFA</button>
                   )}
                 </div>
               )}
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-slate-600">
                 {editingUser
                   ? "Reset password (optional)"
                   : "Temporary password"}
@@ -3147,7 +3405,7 @@ function App() {
                   autoComplete="new-password"
                   minLength={12}
                   maxLength={100}
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
                   required={!editingUser}
                 />
                 <span className="mt-1 block text-xs font-normal text-slate-500">
@@ -3157,18 +3415,18 @@ function App() {
                 </span>
               </label>
             </div>
-            <div className="mt-6 flex justify-end gap-3">
+            <div className="mt-6 flex justify-end gap-3 border-t border-slate-200 pt-4">
               <button
                 type="button"
                 onClick={() => setUserFormOpen(false)}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving || managedRoles.length === 0}
-                className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+                className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {saving
                   ? "Saving..."
@@ -3182,7 +3440,8 @@ function App() {
       )}
 
       {passwordChangeOpen && (
-        <div className="fixed inset-0 z-20 flex items-center justify-center bg-slate-950/40 p-4"
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setPasswordChangeOpen(false);
           }}
@@ -3192,9 +3451,9 @@ function App() {
             aria-labelledby="password-change-title"
             aria-modal="true"
             role="dialog"
-            className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl"
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
           >
-            <div className="mb-6 flex items-center justify-between">
+            <div className="mb-5 flex items-center justify-between border-b border-slate-200 pb-4">
               <h2
                 id="password-change-title"
                 className="text-xl font-bold text-slate-900"
@@ -3204,7 +3463,7 @@ function App() {
               <button
                 type="button"
                 onClick={() => setPasswordChangeOpen(false)}
-                className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               >
                 Close
               </button>
@@ -3212,13 +3471,13 @@ function App() {
             {formError && (
               <p
                 role="alert"
-                className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700"
+                className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"
               >
                 {formError}
               </p>
             )}
             <div className="space-y-4">
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-slate-600">
                 Current password
                 <input
                   type="password"
@@ -3230,11 +3489,11 @@ function App() {
                     })
                   }
                   autoComplete="current-password"
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
                   required
                 />
               </label>
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-slate-600">
                 New password
                 <input
                   type="password"
@@ -3247,11 +3506,11 @@ function App() {
                   }
                   autoComplete="new-password"
                   minLength={12}
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
                   required
                 />
               </label>
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-slate-600">
                 Confirm new password
                 <input
                   type="password"
@@ -3264,23 +3523,23 @@ function App() {
                   }
                   autoComplete="new-password"
                   minLength={12}
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
                   required
                 />
               </label>
             </div>
-            <div className="mt-6 flex justify-end gap-3">
+            <div className="mt-6 flex justify-end gap-3 border-t border-slate-200 pt-4">
               <button
                 type="button"
                 onClick={() => setPasswordChangeOpen(false)}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+                className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {saving ? "Changing..." : "Change password"}
               </button>
@@ -3290,7 +3549,8 @@ function App() {
       )}
 
       {profileEditOpen && (
-        <div className="fixed inset-0 z-20 flex items-center justify-center bg-slate-950/40 p-4"
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
           onClick={(e) => {
             if (e.target === e.currentTarget) setProfileEditOpen(false);
           }}
@@ -3300,9 +3560,9 @@ function App() {
             aria-labelledby="profile-edit-title"
             aria-modal="true"
             role="dialog"
-            className="w-full max-w-lg rounded-xl bg-white p-6 shadow-xl"
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
           >
-            <div className="mb-6 flex items-center justify-between">
+            <div className="mb-5 flex items-center justify-between border-b border-slate-200 pb-4">
               <h2
                 id="profile-edit-title"
                 className="text-xl font-bold text-slate-900"
@@ -3312,7 +3572,7 @@ function App() {
               <button
                 type="button"
                 onClick={() => setProfileEditOpen(false)}
-                className="rounded-lg px-3 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               >
                 Close
               </button>
@@ -3320,24 +3580,24 @@ function App() {
             {formError && (
               <p
                 role="alert"
-                className="mb-4 rounded-lg bg-red-50 p-3 text-sm text-red-700"
+                className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"
               >
                 {formError}
               </p>
             )}
             <div className="space-y-4">
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-slate-600">
                 Name
                 <input
                   value={profileForm.name}
                   onChange={(event) =>
                     setProfileForm({ ...profileForm, name: event.target.value })
                   }
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
                   required
                 />
               </label>
-              <label className="block text-sm font-medium text-slate-700">
+              <label className="block text-sm font-medium text-slate-600">
                 Email
                 <input
                   type="email"
@@ -3348,23 +3608,23 @@ function App() {
                       email: event.target.value,
                     })
                   }
-                  className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
                   required
                 />
               </label>
             </div>
-            <div className="mt-6 flex justify-end gap-3">
+            <div className="mt-6 flex justify-end gap-3 border-t border-slate-200 pt-4">
               <button
                 type="button"
                 onClick={() => setProfileEditOpen(false)}
-                className="rounded-lg px-4 py-2 text-sm font-medium text-slate-600 hover:bg-slate-100"
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50"
+                className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {saving ? "Saving..." : "Save profile"}
               </button>
@@ -3374,44 +3634,48 @@ function App() {
       )}
 
       {supplierFormOpen && (
-        <div className="fixed inset-0 z-10 bg-gray-900/40 flex items-center justify-center p-6"
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4 sm:p-6"
           onClick={(e) => {
             if (e.target === e.currentTarget) setSupplierFormOpen(false);
           }}
         >
           <form
             onSubmit={handleSupplierSave}
-            className="w-full max-w-lg bg-white rounded-xl shadow-xl p-6"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="supplier-form-title"
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
           >
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-bold text-gray-900">
+            <div className="flex items-center justify-between mb-5 border-b border-slate-200 pb-4">
+              <h2 id="supplier-form-title" className="text-xl font-bold text-slate-900">
                 {editingSupplier ? "Edit supplier" : "Add supplier"}
               </h2>
               <button
                 type="button"
                 onClick={() => setSupplierFormOpen(false)}
-                className="text-gray-500 hover:text-gray-900"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               >
                 Close
               </button>
             </div>
             {formError && (
-              <p className="mb-4 p-3 rounded bg-red-50 text-red-700">
+              <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                 {formError}
               </p>
             )}
-            <label className="block text-sm font-medium text-gray-700 mb-4">
+            <label className="block text-sm font-medium text-slate-600 mb-4">
               Supplier name
               <input
                 value={supplierForm.name}
                 onChange={(event) =>
                   setSupplierForm({ ...supplierForm, name: event.target.value })
                 }
-                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                 required
               />
             </label>
-            <label className="block text-sm font-medium text-gray-700">
+            <label className="block text-sm font-medium text-slate-600">
               Contact details
               <textarea
                 value={supplierForm.contactInfo}
@@ -3421,22 +3685,22 @@ function App() {
                     contactInfo: event.target.value,
                   })
                 }
-                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                 rows={3}
               />
             </label>
-            <div className="flex justify-end gap-3 mt-6">
+            <div className="flex justify-end gap-3 mt-6 pt-4 border-t border-slate-200">
               <button
                 type="button"
                 onClick={() => setSupplierFormOpen(false)}
-                className="px-4 py-2 text-slate-300 text-sm font-medium hover:text-white rounded-lg transition"
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="bg-blue-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-blue-700 disabled:opacity-50"
+                className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
               >
                 {saving ? "Saving..." : "Save supplier"}
               </button>
@@ -3446,44 +3710,48 @@ function App() {
       )}
 
       {categoryFormOpen && (
-        <div className="fixed inset-0 z-10 bg-gray-900/40 flex items-center justify-center p-6"
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4 sm:p-6"
           onClick={(e) => {
             if (e.target === e.currentTarget) setCategoryFormOpen(false);
           }}
         >
           <form
             onSubmit={handleCategorySave}
-            className="w-full max-w-lg bg-white rounded-xl shadow-xl p-6"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="category-form-title"
+            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
           >
-            <div className="flex items-center justify-between mb-6">
-              <h2 className="text-xl font-bold text-gray-900">
+            <div className="flex items-center justify-between mb-5 border-b border-slate-200 pb-4">
+              <h2 id="category-form-title" className="text-xl font-bold text-slate-900">
                 {editingCategory ? "Edit category" : "Add category"}
               </h2>
               <button
                 type="button"
                 onClick={() => setCategoryFormOpen(false)}
-                className="text-gray-500 hover:text-gray-900"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               >
                 Close
               </button>
             </div>
             {formError && (
-              <p className="mb-4 p-3 rounded bg-red-50 text-red-700">
+              <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                 {formError}
               </p>
             )}
-            <label className="block text-sm font-medium text-gray-700 mb-4">
+            <label className="block text-sm font-medium text-slate-600 mb-4">
               Category name
               <input
                 value={categoryForm.name}
                 onChange={(event) =>
                   setCategoryForm({ ...categoryForm, name: event.target.value })
                 }
-                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                 required
               />
             </label>
-            <label className="block text-sm font-medium text-gray-700">
+            <label className="block text-sm font-medium text-slate-600">
               Description
               <textarea
                 value={categoryForm.description}
@@ -3493,22 +3761,22 @@ function App() {
                     description: event.target.value,
                   })
                 }
-                className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                 rows={3}
               />
             </label>
-            <div className="flex justify-end gap-3 mt-6">
+            <div className="flex justify-end gap-3 mt-6 pt-4 border-t border-slate-200">
               <button
                 type="button"
                 onClick={() => setCategoryFormOpen(false)}
-                className="px-4 py-2 text-slate-300 text-sm font-medium hover:text-white rounded-lg transition"
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving}
-                className="bg-blue-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-blue-700 disabled:opacity-50"
+                className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
               >
                 {saving ? "Saving..." : "Save category"}
               </button>
@@ -3519,9 +3787,8 @@ function App() {
 
       {formOpen && (
         <div
-          className="fixed inset-0 z-10 overflow-y-auto bg-gray-900/40 flex items-start justify-center p-6"
+          className="fixed inset-0 z-50 overflow-y-auto bg-slate-900/40 flex items-start justify-center p-4 sm:p-6"
           role="presentation"
-        
           onClick={(e) => {
             if (e.target === e.currentTarget) setFormOpen(false);
           }}
@@ -3557,30 +3824,30 @@ function App() {
             aria-labelledby="medicine-form-title"
             aria-modal="true"
             role="dialog"
-            className="my-auto max-h-[calc(100vh-3rem)] w-full max-w-lg overflow-y-auto bg-white rounded-xl shadow-xl p-6"
+            className="my-auto max-h-[calc(100vh-3rem)] w-full max-w-lg overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
           >
-            <div className="flex items-center justify-between mb-6">
+            <div className="flex items-center justify-between mb-5 border-b border-slate-200 pb-4">
               <h2
                 id="medicine-form-title"
-                className="text-xl font-bold text-gray-900"
+                className="text-xl font-bold text-slate-900"
               >
                 {editingMedicine ? "Edit medicine" : "Add medicine"}
               </h2>
               <button
                 type="button"
                 onClick={() => setFormOpen(false)}
-                className="text-gray-500 hover:text-gray-900"
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               >
                 Close
               </button>
             </div>
             {formError && (
-              <p className="mb-4 p-3 rounded bg-red-50 text-red-700">
+              <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                 {formError}
               </p>
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <label className="text-sm font-medium text-gray-700">
+              <label className="text-sm font-medium text-slate-600">
                 Generic name
                 <input
                   ref={medicineNameInputRef}
@@ -3588,32 +3855,32 @@ function App() {
                   onChange={(event) =>
                     setForm({ ...form, genericName: event.target.value })
                   }
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                   required
                 />
               </label>
-              <label className="text-sm font-medium text-gray-700">
+              <label className="text-sm font-medium text-slate-600">
                 Brand name
                 <input
                   value={form.brandName}
                   onChange={(event) =>
                     setForm({ ...form, brandName: event.target.value })
                   }
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                   required
                 />
               </label>
-              <label className="text-sm font-medium text-gray-700">
+              <label className="text-sm font-medium text-slate-600">
                 Manufacturer
                 <input
                   value={form.manufacturer}
                   onChange={(event) =>
                     setForm({ ...form, manufacturer: event.target.value })
                   }
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                 />
               </label>
-              <label className="text-sm font-medium text-gray-700">
+              <label className="text-sm font-medium text-slate-600">
                 Dosage / form
                 <input
                   value={form.dosageForm}
@@ -3621,10 +3888,10 @@ function App() {
                     setForm({ ...form, dosageForm: event.target.value })
                   }
                   placeholder="e.g. 500 mg tablet"
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                 />
               </label>
-              <label className="text-sm font-medium text-gray-700">
+              <label className="text-sm font-medium text-slate-600">
                 <span className="flex items-center justify-between gap-3">
                   Barcode
                   <button
@@ -3641,17 +3908,17 @@ function App() {
                     setForm({ ...form, barcode: event.target.value })
                   }
                   placeholder="Scan or enter a barcode"
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                 />
               </label>
-              <label className="text-sm font-medium text-gray-700">
+              <label className="text-sm font-medium text-slate-600">
                 Category
                 <select
                   value={form.categoryId}
                   onChange={(event) =>
                     setForm({ ...form, categoryId: event.target.value })
                   }
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                   required
                 >
                   <option value="" disabled>
@@ -3664,18 +3931,18 @@ function App() {
                   ))}
                 </select>
               </label>
-              <label className="text-sm font-medium text-gray-700">
+              <label className="text-sm font-medium text-slate-600">
                 Unit
                 <input
                   value={form.unit}
                   onChange={(event) =>
                     setForm({ ...form, unit: event.target.value })
                   }
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                   required
                 />
               </label>
-              <label className="text-sm font-medium text-gray-700">
+              <label className="text-sm font-medium text-slate-600">
                 Reorder level
                 <input
                   type="number"
@@ -3684,18 +3951,18 @@ function App() {
                   onChange={(event) =>
                     setForm({ ...form, reorderLevel: event.target.value })
                   }
-                  className="mt-1 w-full border border-gray-300 rounded-lg px-3 py-2"
+                  className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                   required
                 />
               </label>
-              <label className="flex items-center gap-3 text-sm font-medium text-gray-700 md:col-span-2">
+              <label className="flex items-center gap-3 text-sm font-medium text-slate-600 md:col-span-2">
                 <input
                   type="checkbox"
                   checked={form.active}
                   onChange={(event) =>
                     setForm({ ...form, active: event.target.checked })
                   }
-                  className="h-4 w-4"
+                  className="h-4 w-4 accent-teal-500"
                 />
                 Active medicine
               </label>
@@ -3709,18 +3976,18 @@ function App() {
                 onClose={() => setBarcodeScannerOpen(false)}
               />
             )}
-            <div className="flex justify-end gap-3 mt-6">
+            <div className="flex justify-end gap-3 mt-6 pt-4 border-t border-slate-200">
               <button
                 type="button"
                 onClick={() => setFormOpen(false)}
-                className="px-4 py-2 text-slate-300 text-sm font-medium hover:text-white rounded-lg transition"
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
               >
                 Cancel
               </button>
               <button
                 type="submit"
                 disabled={saving || categories.length === 0}
-                className="bg-blue-600 text-white px-4 py-2 rounded-lg font-medium hover:bg-blue-700 disabled:opacity-50"
+                className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
               >
                 {saving ? "Saving..." : "Save medicine"}
               </button>
@@ -3730,19 +3997,19 @@ function App() {
       )}
 
       {medicines.length === 0 && !loading && (
-        <div className="mb-8 rounded-2xl border border-slate-800 bg-slate-900/95 p-6 shadow-xl backdrop-blur-xl relative overflow-hidden">
+        <div className="mb-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs  relative overflow-hidden">
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-5">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
                 <span className="w-2 h-2 rounded-full bg-emerald-400" />
-                <span className="text-xs font-semibold uppercase tracking-wider text-emerald-400">
+                <span className="text-xs font-semibold uppercase tracking-wider text-emerald-700">
                   Formulary Setup
                 </span>
               </div>
-              <h3 className="text-lg font-bold text-white tracking-tight">
+              <h3 className="text-lg font-bold text-slate-900 tracking-tight">
                 Set up your medicine inventory
               </h3>
-              <p className="text-sm text-slate-300 max-w-2xl">
+              <p className="text-sm text-slate-600 max-w-2xl">
                 Add your active pharmaceutical formulations or record an incoming purchase batch to begin tracking stock levels, automated reorder thresholds, and demand forecasts.
               </p>
             </div>
@@ -3751,7 +4018,7 @@ function App() {
                 <button
                   type="button"
                   onClick={openCreateForm}
-                  className="rounded-xl bg-emerald-600 hover:bg-emerald-500 px-4 py-2 text-sm font-semibold text-white shadow-sm transition border border-emerald-500/50"
+                  className="rounded-xl bg-teal-700 hover:bg-teal-800 px-4 py-2 text-sm font-semibold text-white shadow-sm transition border border-teal-700"
                 >
                   Quick Add Formulation
                 </button>
@@ -3760,7 +4027,7 @@ function App() {
                 <button
                   type="button"
                   onClick={openCreatePurchaseForm}
-                  className="rounded-xl border border-slate-700 bg-slate-800/90 px-4 py-2 text-sm font-semibold text-slate-200 hover:bg-slate-700 hover:text-white transition"
+                  className="rounded-xl border border-slate-200 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition"
                 >
                   Initiate Receipt
                 </button>
@@ -3770,26 +4037,21 @@ function App() {
         </div>
       )}
 
-      <div id="section-metrics" className="dashboard-metric-grid grid grid-cols-1 md:grid-cols-4 gap-4 mb-8">
-        <div className="group relative overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/90 p-5 shadow-lg backdrop-blur-md transition hover:border-slate-700">
+      {isOverview && (
+      <div id="section-metrics" className="dashboard-metric-grid grid grid-cols-1 md:grid-cols-4 gap-4 mb-5">
+        <div className="rounded-xl border border-teal-200 bg-teal-50/80 p-4 shadow-xs transition hover:border-teal-300">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              Formulary (SKUs)
-            </span>
-            <span className="rounded-md border border-slate-700/70 bg-slate-800/80 px-2 py-0.5 text-[11px] font-medium text-slate-300">
-              {medicines.filter((m) => m.active).length} Active
+            <span className="text-xs font-semibold text-teal-900/80">Formulary SKUs</span>
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-teal-100 text-teal-700 border border-teal-200/70">
+              <NavIcon id="section-medicines" />
             </span>
           </div>
-          <p className="metric-value mt-3 text-3xl font-bold tabular-nums tracking-tight text-white">
-            {medicines.length}
-          </p>
-          <p className="metric-caption mt-1 text-xs text-slate-400">
-            {categories.length} formulary categories configured
-          </p>
-          <div className="mt-4 flex items-center justify-between border-t border-slate-800/80 pt-3 text-[11px] text-slate-400">
-            <span>Formulary status:</span>
-            <span className={medicines.length > 0 ? "font-medium text-emerald-400" : "text-slate-500"}>
-              {medicines.length > 0 ? "Operational" : "Awaiting input"}
+          <div className="mt-2.5 flex items-baseline justify-between gap-2">
+            <p className="metric-value text-2xl font-bold tabular-nums tracking-tight text-slate-900">
+              {medicines.length}
+            </p>
+            <span className="text-xs font-semibold text-teal-700">
+              {medicines.filter((m) => m.active).length} Active
             </span>
           </div>
         </div>
@@ -3802,135 +4064,397 @@ function App() {
             ).length || lowStockCount;
           const hasCriticalAlerts = criticalAlertCount > 0;
           return (
-            <div className="group relative overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/90 p-5 shadow-lg backdrop-blur-md transition hover:border-slate-700">
+            <div
+              className={`rounded-xl border p-4 shadow-xs transition ${
+                hasCriticalAlerts
+                  ? "border-rose-200 bg-rose-50/85 hover:border-rose-300"
+                  : "border-emerald-200 bg-emerald-50/80 hover:border-emerald-300"
+              }`}
+            >
               <div className="flex items-center justify-between">
-                <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
-                  Stock Alerts
-                </span>
+                <span className={`text-xs font-semibold ${hasCriticalAlerts ? "text-rose-900/80" : "text-emerald-900/80"}`}>Stock Alerts</span>
                 <span
-                  className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+                  className={`flex h-7 w-7 items-center justify-center rounded-lg border ${
                     hasCriticalAlerts
-                      ? "border-rose-500/40 bg-rose-500/10 text-rose-300"
-                      : "border-emerald-500/40 bg-emerald-500/10 text-emerald-300"
+                      ? "bg-rose-100 text-rose-600 border-rose-200/70"
+                      : "bg-emerald-100 text-emerald-700 border-emerald-200/70"
                   }`}
                 >
-                  {hasCriticalAlerts ? "Attention Needed" : "Optimal"}
+                  <NavIcon id="section-alerts" />
                 </span>
               </div>
-              <p
-                className={`metric-value mt-3 text-3xl font-bold tabular-nums tracking-tight ${
-                  hasCriticalAlerts ? "text-rose-400" : "text-white"
-                }`}
-              >
-                {criticalAlertCount}
-              </p>
-              <p className="metric-caption mt-1 text-xs text-slate-400">
-                {hasCriticalAlerts
-                  ? "Items below minimum reorder thresholds"
-                  : "All formulations within safety buffers"}
-              </p>
-              <div className="mt-4 flex items-center justify-between border-t border-slate-800/80 pt-3 text-[11px] text-slate-400">
-                <span>Safety buffer:</span>
-                <span
-                  className={
-                    hasCriticalAlerts
-                      ? "font-medium text-rose-400"
-                      : "font-medium text-emerald-400"
-                  }
+              <div className="mt-2.5 flex items-baseline justify-between gap-2">
+                <p
+                  className={`metric-value text-2xl font-bold tabular-nums tracking-tight ${
+                    hasCriticalAlerts ? "text-rose-700" : "text-slate-900"
+                  }`}
                 >
-                  {hasCriticalAlerts ? "Reorder recommended" : "Buffers verified"}
+                  {criticalAlertCount}
+                </p>
+                <span className={`text-xs font-semibold ${hasCriticalAlerts ? "text-rose-700" : "text-emerald-700"}`}>
+                  {hasCriticalAlerts ? "Requires action" : "Within buffer"}
                 </span>
               </div>
             </div>
           );
         })()}
 
-        <div className="group relative overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/90 p-5 shadow-lg backdrop-blur-md transition hover:border-slate-700">
+        <div
+          className={`rounded-xl border p-4 shadow-xs transition ${
+            queuedRiskCount > 0
+              ? "border-amber-200 bg-amber-50/85 hover:border-amber-300"
+              : "border-indigo-200 bg-indigo-50/75 hover:border-indigo-300"
+          }`}
+        >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              Forecast Watchlist
-            </span>
+            <span className={`text-xs font-semibold ${queuedRiskCount > 0 ? "text-amber-900/80" : "text-indigo-900/80"}`}>Forecast Watchlist</span>
             <span
-              className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
+              className={`flex h-7 w-7 items-center justify-center rounded-lg border ${
                 queuedRiskCount > 0
-                  ? "border-amber-500/40 bg-amber-500/10 text-amber-300"
-                  : "border-slate-700/70 bg-slate-800/80 text-slate-300"
+                  ? "bg-amber-100 text-amber-700 border-amber-200/70"
+                  : "bg-indigo-100 text-indigo-700 border-indigo-200/70"
               }`}
             >
-              {queuedRiskCount > 0 ? "Elevated Risk" : "Low Risk"}
+              <NavIcon id="section-forecast" />
             </span>
           </div>
-          <p className="metric-value mt-3 text-3xl font-bold tabular-nums tracking-tight text-white">
-            {queuedRiskCount}
-          </p>
-          <p className="metric-caption mt-1 text-xs text-slate-400">
-            Run-rate stockout risk (7-30 day window)
-          </p>
-          <div className="mt-4 flex items-center justify-between border-t border-slate-800/80 pt-3 text-[11px] text-slate-400">
-            <span>Demand projection:</span>
-            <span
-              className={
-                queuedRiskCount > 0
-                  ? "font-medium text-amber-400"
-                  : "text-slate-400"
-              }
-            >
-              {queuedRiskCount > 0
-                ? `${queuedRiskCount} items flagged`
-                : "Steady run-rate"}
+          <div className="mt-2.5 flex items-baseline justify-between gap-2">
+            <p className="metric-value text-2xl font-bold tabular-nums tracking-tight text-slate-900">
+              {queuedRiskCount}
+            </p>
+            <span className={`text-xs font-semibold ${queuedRiskCount > 0 ? "text-amber-700" : "text-indigo-700"}`}>
+              7-day horizon
             </span>
           </div>
         </div>
 
-        <div className="group relative overflow-hidden rounded-2xl border border-slate-800 bg-slate-900/90 p-5 shadow-lg backdrop-blur-md transition hover:border-slate-700">
+        <div className="rounded-xl border border-sky-200 bg-sky-50/85 p-4 shadow-xs transition hover:border-sky-300">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium uppercase tracking-wider text-slate-400">
-              Review Queue
-            </span>
-            <span
-              className={`rounded-md border px-2 py-0.5 text-[11px] font-medium ${
-                pendingReviewCount > 0
-                  ? "border-cyan-500/40 bg-cyan-500/10 text-cyan-300"
-                  : "border-slate-700/70 bg-slate-800/80 text-slate-300"
-              }`}
-            >
-              {pendingReviewCount > 0 ? "Pending Action" : "Clear"}
+            <span className="text-xs font-semibold text-sky-900/80">Review Queue</span>
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-100 text-sky-700 border border-sky-200/70">
+              <NavIcon id="section-replenishment" />
             </span>
           </div>
-          <p className="metric-value mt-3 text-3xl font-bold tabular-nums tracking-tight text-white">
-            {pendingReviewCount}
-          </p>
-          <p className="metric-caption mt-1 text-xs text-slate-400">
-            Pending replenishment decisions
-          </p>
-          <div className="mt-4 flex items-center justify-between border-t border-slate-800/80 pt-3 text-[11px] text-slate-400">
-            <span>Decisions finalized:</span>
-            <span className="font-medium text-cyan-400">
-              {approvedReviewCount} approved
+          <div className="mt-2.5 flex items-baseline justify-between gap-2">
+            <p className="metric-value text-2xl font-bold tabular-nums tracking-tight text-slate-900">
+              {pendingReviewCount}
+            </p>
+            <span className="text-xs font-semibold text-sky-700">
+              {pendingReviewCount > 0 ? "Pending sign-off" : `${approvedReviewCount} approved`}
             </span>
           </div>
         </div>
       </div>
+      )}
 
-      <section id="section-forecast" className="dashboard-section mb-8 bg-slate-900/80 rounded-2xl shadow-xl border border-slate-700/60 overflow-hidden backdrop-blur-md">
-        <div className="p-6 border-b border-slate-800 bg-slate-950/40 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      {/* Section 01: Operational Alerts & Replenishment */}
+      {showOverviewOr("section-alerts", "section-replenishment") && (
+      <div className="mb-5 space-y-3">
+        {!isOverview && (
+          <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+            <div className="flex items-center gap-3">
+              <span className="section-kicker">01 · Operations &amp; Triage</span>
+              <h2 className="text-base font-semibold text-slate-900 tracking-tight">
+                Stock Alerts &amp; Replenishment Queue
+              </h2>
+            </div>
+            {isReadOnlyRole && (
+              <span className="rounded-full border border-sky-200 bg-sky-50 px-3 py-1 text-xs font-semibold text-sky-700">
+                Read-only oversight view
+              </span>
+            )}
+          </div>
+        )}
+
+      <div className={`grid gap-5 items-start ${isOverview ? "grid-cols-1 xl:grid-cols-12" : "grid-cols-1"}`}>
+      {showOverviewOr("section-alerts") && (
+      <section id="section-alerts" className={`dashboard-section mb-0 bg-rose-50/35 border-rose-200/80 ${isOverview ? "xl:col-span-5" : ""}`}>
+        <div className="px-5 py-3.5 border-b border-rose-200/70 bg-rose-50/80 flex items-center justify-between gap-2">
           <div>
-            <h2 className="text-xl font-bold text-white tracking-tight">Forecast risk</h2>
-            <p className="text-sm text-slate-400 mt-1">
-              Read-only demand-risk overview based on recent stock OUT history and
-              stock cover.
+            <h2 className="text-sm font-semibold text-slate-900">Inventory alerts</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Active threshold &amp; expiry exceptions
             </p>
           </div>
-          <div className="flex items-center gap-1.5 self-start sm:self-center">
-            <span className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-teal-500/20 text-teal-300 border border-teal-500/30">
-              Next 30 Days (Active)
+          {isOverview && alerts.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => navigateToSection("section-alerts")}
+              className="text-xs font-semibold text-teal-700 hover:text-teal-800 whitespace-nowrap"
+            >
+              View all ({alerts.length})
+            </button>
+          ) : alerts.length > 0 ? (
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
+              {alerts.length} Action Required
             </span>
-            <span className="px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-400 bg-slate-800/80 border border-slate-700/60 hidden sm:inline">
-              Next 7 Days
+          ) : null}
+        </div>
+        {alerts.length === 0 ? (
+          <div className="dashboard-empty-state">
+            <span className="dashboard-empty-icon dashboard-empty-icon-success" aria-hidden="true">✓</span>
+            <div>
+              <p className="dashboard-empty-title">Inventory is clear</p>
+              <p>No stock or expiry alerts need attention right now.</p>
+            </div>
+          </div>
+        ) : (
+          <div className={`divide-y divide-slate-100 ${!isOverview ? "max-h-[540px] overflow-y-auto" : ""}`}>
+            {(isOverview ? alerts.slice(0, 5) : alerts).map((alert) => {
+              const badgeTone =
+                alert.severity === "critical"
+                  ? "bg-rose-50 text-rose-700 border-rose-200"
+                  : "bg-amber-50 text-amber-700 border-amber-200";
+              return (
+                <div
+                  key={alert.id}
+                  className={`px-5 py-3 border-l-[3px] bg-white/85 flex items-center justify-between gap-3 hover:bg-white transition ${
+                    alert.severity === "critical" ? "border-l-rose-500" : "border-l-amber-400"
+                  }`}
+                >
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-[13px] font-medium text-slate-900 leading-snug">
+                        {alert.message}
+                      </p>
+                      <span className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-semibold border ${badgeTone}`}>
+                        {alert.type.replaceAll("_", " ")}
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-500 mt-0.5 tabular-nums">
+                      Qty: <span className="text-slate-700 font-medium">{alert.quantity}</span> ·{" "}
+                      <span className="capitalize">{alert.status.toLowerCase()}</span>
+                    </p>
+                  </div>
+                  {alert.status === "OPEN" && canAcknowledgeAlerts && (
+                    <button
+                      onClick={() => void acknowledgeAlert(alert.id)}
+                      className="shrink-0 px-2.5 py-1 rounded-lg border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:border-slate-300 text-xs font-medium transition"
+                    >
+                      Acknowledge
+                    </button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+      )}
+
+      {showOverviewOr("section-replenishment") && (
+      <section id="section-replenishment" className={`dashboard-section mb-0 bg-teal-50/35 border-teal-200/80 ${isOverview ? "xl:col-span-7" : ""}`}>
+        <div className="px-5 py-3.5 border-b border-teal-200/70 bg-teal-50/80 flex items-center justify-between gap-2">
+          <div>
+            <h2 className="text-sm font-semibold text-slate-900">
+              Replenishment recommendations
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Advisory reorder quantities combining recent run-rate and LightGBM 7-day demand
+            </p>
+          </div>
+          {isOverview && replenishmentQueue.length > 0 ? (
+            <button
+              type="button"
+              onClick={() => navigateToSection("section-replenishment")}
+              className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-teal-50 text-teal-700 border border-teal-200 hover:bg-teal-100 whitespace-nowrap"
+            >
+              {pendingReviewCount > 0 ? `${pendingReviewCount} Pending` : `View all (${replenishmentQueue.length})`}
+            </button>
+          ) : pendingReviewCount > 0 ? (
+            <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-sky-50 text-sky-700 border border-sky-200 whitespace-nowrap">
+              {pendingReviewCount} Pending Review
             </span>
-            <span className="px-2.5 py-1 rounded-md text-[11px] font-medium text-slate-400 bg-slate-800/80 border border-slate-700/60 hidden sm:inline">
-              Quarterly
+          ) : null}
+        </div>
+        {replenishmentQueue.length === 0 ? (
+          <div className="dashboard-empty-state">
+            <span className="dashboard-empty-icon dashboard-empty-icon-purple" aria-hidden="true">↗</span>
+            <div>
+              <p className="dashboard-empty-title">No review actions yet</p>
+              <p>Replenishment suggestions will appear when recent demand indicates a stock risk.</p>
+            </div>
+          </div>
+        ) : (
+          <div className={`overflow-x-auto bg-white/90 ${!isOverview ? "max-h-[540px] overflow-y-auto" : ""}`}>
+            <table className="w-full text-left">
+              <thead>
+                <tr>
+                  <th>Medicine</th>
+                  <th>Stock</th>
+                  <th>LightGBM</th>
+                  <th className="text-right">Order</th>
+                  <th className="text-right">Actions</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(isOverview ? replenishmentQueue.slice(0, 5) : replenishmentQueue).map((item) => {
+                  const decision = item.review?.decision ?? "PENDING";
+                  const decisionTone = {
+                    PENDING: "text-slate-600 bg-slate-100 border-slate-200",
+                    APPROVED: "text-emerald-700 bg-emerald-50 border-emerald-200",
+                    DISMISSED: "text-amber-700 bg-amber-50 border-amber-200",
+                  }[decision];
+                  return (
+                    <tr key={item.medicineId}>
+                      <td>
+                        <div className="font-medium text-slate-900">{item.medicineName}</div>
+                        {!isOverview && (
+                          <div className="text-[11px] text-slate-500 mt-0.5">{item.explanation}</div>
+                        )}
+                        {item.review && (
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            Reviewed by {item.review.reviewer.name} on{" "}
+                            {new Date(item.review.reviewedAt).toLocaleDateString()}
+                          </div>
+                        )}
+                      </td>
+                      <td className="tabular-nums whitespace-nowrap">
+                        <span className={item.currentUnits <= item.reorderLevel ? "font-semibold text-rose-600" : "text-slate-700"}>
+                          {item.currentUnits} units
+                        </span>
+                        <div className="text-[11px] text-slate-500">{item.averageDailyDemand.toFixed(1)}/day avg</div>
+                      </td>
+                      <td className="tabular-nums text-slate-700">
+                        {item.mlPredictedDailyDemand != null ? (
+                          <div>
+                            <div className="whitespace-nowrap">
+                              LightGBM 7d: {item.mlPredictedDailyDemand.toFixed(2)}/day
+                            </div>
+                            {item.mlRecommendedUnits != null && (
+                              <div className="text-[11px] text-slate-500">
+                                {item.mlRecommendedUnits} units projected
+                              </div>
+                            )}
+                          </div>
+                        ) : (
+                          <span className="text-slate-400">Baseline</span>
+                        )}
+                      </td>
+                      <td className="text-right tabular-nums font-bold text-slate-900 whitespace-nowrap">
+                        {item.recommendedUnits}
+                      </td>
+                      <td className="text-right whitespace-nowrap">
+                        <div className="inline-flex items-center justify-end gap-1.5">
+                          {canReviewReplenishment && (
+                            <>
+                              <button
+                                type="button"
+                                onClick={() => handleReplenishmentDecision(item.medicineId, "APPROVED")}
+                                className="rounded-md bg-teal-700 px-2.5 py-1 text-xs font-medium text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-45"
+                                disabled={savingReplenishmentDecision || decision === "APPROVED"}
+                              >
+                                Approve
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => handleReplenishmentDecision(item.medicineId, "DISMISSED")}
+                                className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-45"
+                                disabled={savingReplenishmentDecision || decision === "DISMISSED"}
+                              >
+                                Dismiss
+                              </button>
+                            </>
+                          )}
+                          {decision === "APPROVED" && canReceiveStock && (
+                            <button
+                              type="button"
+                              onClick={() => openPurchaseFormForReplenishment(item)}
+                              className="rounded-md border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-700 hover:bg-teal-100"
+                            >
+                              Prepare purchase
+                            </button>
+                          )}
+                          {(!canReviewReplenishment || decision !== "PENDING") && (
+                            <span className={`inline-flex rounded px-1.5 py-0.5 text-[10px] font-semibold border ${decisionTone}`}>
+                              {decision === "PENDING" ? "Pending" : decision === "APPROVED" ? "Approved" : "Dismissed"}
+                            </span>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </section>
+      )}
+      </div>
+      </div>
+      )}
+
+      {isOverview && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-indigo-200/70 bg-indigo-50/45 px-4 py-2.5 text-xs text-slate-600">
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-semibold text-slate-500">01 · Operations &amp; Triage</span>
+            <span className="text-slate-300">|</span>
+            <span className="font-semibold text-slate-500">02 · Demand Intelligence &amp; ML:</span>
+            <span>{queuedRiskCount} risk SKUs</span>
+            <span>·</span>
+            <span>{forecastMl?.metrics?.model ?? "Baseline ready"}</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => navigateToSection("section-forecast")}
+              className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            >
+              Demand Forecast
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateToSection("section-analytics")}
+              className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            >
+              ML &amp; Analytics
+            </button>
+            <button
+              type="button"
+              onClick={() => navigateToSection("section-medicines")}
+              className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
+            >
+              Formulary Catalog
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Section 02: Demand Risk & LightGBM Forecasting */}
+      {showOnly("section-forecast", "section-analytics") && (
+      <div className="mb-6 space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+          <div>
+            <span className="section-kicker">02 · Demand Intelligence &amp; ML</span>
+            <h2 className="mt-0.5 text-lg font-bold text-slate-900 tracking-tight">
+              Stockout Risk &amp; LightGBM Demand Forecasting
+            </h2>
+          </div>
+        </div>
+
+      {showOnly("section-forecast") && (
+      <section id="section-forecast" className="dashboard-section bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden ">
+        <div className="p-6 border-b border-slate-200 bg-slate-50 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h2 className="text-xl font-bold text-slate-900 tracking-tight">Forecast risk</h2>
+            <p className="text-sm text-slate-500 mt-1">
+              Prioritized demand-risk overview sorted by urgency and stock cover days.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
+            <span className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-teal-50 text-teal-700 border border-teal-200">
+              {forecastRisk.length} Active SKUs
             </span>
+            {forecastRisk.length > 6 && (
+              <button
+                type="button"
+                onClick={() => setShowAllForecastRisk((prev) => !prev)}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                {showAllForecastRisk ? "Show top 6" : `Show all ${forecastRisk.length}`}
+              </button>
+            )}
           </div>
         </div>
         {forecastRisk.length === 0 ? (
@@ -3941,33 +4465,51 @@ function App() {
               <p>Issue stock over time to build demand history and surface risk signals here.</p>
             </div>
           </div>
-        ) : (
-          <div className="grid gap-4 p-4 md:grid-cols-2 xl:grid-cols-3">
-            {forecastRisk.map((item) => {
+        ) : (() => {
+          const priorityRank: Record<ForecastRisk["riskLevel"], number> = {
+            HIGH: 0,
+            MEDIUM: 1,
+            LOW: 2,
+            INSUFFICIENT_DATA: 3,
+          };
+          const sortedRisk = [...forecastRisk].sort(
+            (a, b) => priorityRank[a.riskLevel] - priorityRank[b.riskLevel],
+          );
+          const visibleRisk = showAllForecastRisk ? sortedRisk : sortedRisk.slice(0, 6);
+          return (
+          <div className="grid gap-4 p-5 md:grid-cols-2 xl:grid-cols-3 max-h-[420px] overflow-y-auto">
+            {visibleRisk.map((item) => {
               const riskTone = {
-                LOW: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-                MEDIUM: "bg-amber-500/15 text-amber-300 border-amber-500/30",
-                HIGH: "bg-rose-500/15 text-rose-300 border-rose-500/30",
+                LOW: "bg-emerald-50 text-emerald-700 border-emerald-200",
+                MEDIUM: "bg-amber-50 text-amber-700 border-amber-200",
+                HIGH: "bg-rose-50 text-rose-700 border-rose-200",
                 INSUFFICIENT_DATA:
-                  "bg-slate-700/50 text-slate-300 border-slate-600",
+                  "bg-slate-100 text-slate-600 border-slate-300",
               }[item.riskLevel];
               const monitoringTone = {
-                OK: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30",
-                WATCH: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+                OK: "bg-emerald-50 text-emerald-700 border-emerald-200",
+                WATCH: "bg-amber-50 text-amber-700 border-amber-200",
                 INSUFFICIENT_DATA:
-                  "bg-slate-700/50 text-slate-300 border-slate-600",
+                  "bg-slate-100 text-slate-600 border-slate-300",
               }[item.monitoringStatus ?? "OK"];
+              const cardTone = {
+                LOW: "border-emerald-200/80 border-t-[3px] border-t-emerald-500 bg-gradient-to-b from-emerald-50/45 to-white hover:border-emerald-300",
+                MEDIUM: "border-amber-200/80 border-t-[3px] border-t-amber-500 bg-gradient-to-b from-amber-50/50 to-white hover:border-amber-300",
+                HIGH: "border-rose-200/80 border-t-[3px] border-t-rose-500 bg-gradient-to-b from-rose-50/55 to-white hover:border-rose-300",
+                INSUFFICIENT_DATA:
+                  "border-slate-200 border-t-[3px] border-t-slate-400 bg-slate-50 hover:border-slate-300",
+              }[item.riskLevel];
               return (
                 <div
                   key={item.medicineId}
-                  className="rounded-xl border border-slate-700/60 bg-slate-800/60 p-4 hover:border-slate-600 transition-all shadow-md"
+                  className={`rounded-xl border p-4 transition-all shadow-xs ${cardTone}`}
                 >
                   <div className="flex items-center justify-between gap-3">
                     <div>
-                      <p className="font-semibold text-white">
+                      <p className="font-semibold text-slate-900">
                         {item.medicineName}
                       </p>
-                      <p className="text-xs text-slate-400">
+                      <p className="text-xs text-slate-500">
                         Current stock: {item.currentStock}
                       </p>
                     </div>
@@ -3984,228 +4526,38 @@ function App() {
                       </span>
                     </div>
                   </div>
-                  <div className="mt-3 space-y-2 text-sm text-slate-300">
-                    <p>
-                      Projected daily demand:{" "}
-                      {item.predictedDailyDemand.toFixed(2)}
-                    </p>
-                    <p>
-                      Cover days:{" "}
-                      {item.coverDays === null
-                        ? "n/a"
-                        : item.coverDays.toFixed(2)}
-                    </p>
-                    <p>
-                      7-day projected stock:{" "}
-                      {item.projectedStockAfter7Days.toFixed(2)}
-                    </p>
-                  </div>
-                  <p className="mt-3 text-xs text-slate-400 pt-2 border-t border-slate-700/50">{item.message}</p>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </section>
-
-      <section id="section-alerts" className="dashboard-section mb-8 bg-slate-900/80 rounded-2xl shadow-xl border border-slate-700/60 overflow-hidden backdrop-blur-md">
-        <div className="p-6 border-b border-slate-800 bg-slate-950/40 flex items-center justify-between">
-          <h2 className="text-xl font-bold text-white tracking-tight">Inventory alerts</h2>
-          {alerts.length > 0 && (
-            <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-500/10 text-rose-400 border border-rose-500/30 flex items-center gap-1.5">
-              <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span>
-              {alerts.length} Action Required
-            </span>
-          )}
-        </div>
-        {alerts.length === 0 ? (
-          <div className="dashboard-empty-state">
-            <span className="dashboard-empty-icon dashboard-empty-icon-success" aria-hidden="true">✓</span>
-            <div>
-              <p className="dashboard-empty-title">Inventory is clear</p>
-              <p>No stock or expiry alerts need attention right now.</p>
-            </div>
-          </div>
-        ) : (
-          <div className="divide-y divide-slate-800/60">
-            {alerts.map((alert) => (
-              <div
-                key={alert.id}
-                className="p-4 flex items-center justify-between gap-4 hover:bg-slate-800/30 transition"
-              >
-                <div>
-                  <p
-                    className={
-                      alert.severity === "critical"
-                        ? "font-medium text-rose-400"
-                        : "font-medium text-amber-400"
-                    }
-                  >
-                    {alert.message}
-                  </p>
-                  <p className="text-sm text-slate-400">
-                    Quantity affected: {alert.quantity} | Status:{" "}
-                    {alert.status.toLowerCase()}
-                  </p>
-                </div>
-                <div className="flex items-center gap-3">
-                  <span className="text-xs font-semibold uppercase text-slate-400 bg-slate-800 px-2 py-0.5 rounded border border-slate-700">
-                    {alert.type.replaceAll("_", " ")}
-                  </span>
-                  {alert.status === "OPEN" && session.user.role !== "Management" && (
-                    <button
-                      onClick={() => void acknowledgeAlert(alert.id)}
-                      className="px-3 py-1 rounded-lg border border-teal-500/30 bg-teal-500/10 text-teal-300 hover:bg-teal-500/20 text-xs font-semibold transition"
-                    >
-                      Acknowledge
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section id="section-replenishment" className="dashboard-section mb-8 bg-slate-900/80 rounded-2xl shadow-xl border border-slate-700/60 overflow-hidden backdrop-blur-md">
-        <div className="p-6 border-b border-slate-800 bg-slate-950/40 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
-          <div>
-            <h2 className="text-xl font-bold text-white tracking-tight">
-              Replenishment recommendations
-            </h2>
-            <p className="text-sm text-slate-400 mt-1">
-              Read-only estimates based on recent stock OUT activity and reorder
-              levels. Each item can be approved or dismissed by the human
-              reviewer.
-            </p>
-          </div>
-          {pendingReviewCount > 0 && (
-            <span className="px-2.5 py-1 rounded-full text-xs font-semibold bg-cyan-500/10 text-cyan-300 border border-cyan-500/30 whitespace-nowrap self-start sm:self-center">
-              {pendingReviewCount} Auto-Calculated POs
-            </span>
-          )}
-        </div>
-        {replenishmentQueue.length === 0 ? (
-          <div className="dashboard-empty-state">
-            <span className="dashboard-empty-icon dashboard-empty-icon-purple" aria-hidden="true">↗</span>
-            <div>
-              <p className="dashboard-empty-title">No review actions yet</p>
-              <p>Replenishment suggestions will appear when recent demand indicates a stock risk.</p>
-            </div>
-          </div>
-        ) : (
-          <div className="divide-y divide-gray-100">
-            {replenishmentQueue.map((item) => {
-              const decision = item.review?.decision ?? "PENDING";
-              const decisionTone = {
-                PENDING: "text-slate-600 bg-slate-100 border-slate-200",
-                APPROVED: "text-emerald-700 bg-emerald-50 border-emerald-200",
-                DISMISSED: "text-amber-700 bg-amber-50 border-amber-200",
-              }[decision];
-              return (
-                <div
-                  key={item.medicineId}
-                  className="p-4 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between"
-                >
-                  <div>
-                    <p className="font-semibold text-white">
-                      {item.medicineName}
-                    </p>
-                    <p className="text-sm text-gray-500">
-                      {item.currentUnits} available,{" "}
-                      {item.averageDailyDemand.toFixed(2)} units/day average
-                      {item.mlPredictedDailyDemand != null && (
-                        <span className="ml-2 text-indigo-300">
-                          · LightGBM 7d: {item.mlPredictedDailyDemand.toFixed(2)}/day
-                          {item.mlRecommendedUnits != null ? ` (${item.mlRecommendedUnits} units)` : ""}
-                        </span>
-                      )}
-                    </p>
-                    <p className="text-xs text-gray-500 mt-1">
-                      {item.explanation}
-                    </p>
-                  </div>
-                  <div className="flex flex-col items-start gap-3 lg:items-end">
-                    <div className="text-left lg:text-right">
-                      <p className="text-lg font-bold text-blue-700">
-                        {item.recommendedUnits}
+                  <div className="mt-3 grid grid-cols-3 gap-2 rounded-lg bg-slate-50 p-2.5 text-xs">
+                    <div>
+                      <p className="text-slate-500">Daily demand</p>
+                      <p className="mt-0.5 font-semibold text-slate-800 tabular-nums">
+                        {item.predictedDailyDemand.toFixed(2)}
                       </p>
-                      <p className="text-xs text-gray-500">units to review</p>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {canReviewReplenishment && (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleReplenishmentDecision(
-                                item.medicineId,
-                                "APPROVED",
-                              )
-                            }
-                            className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-semibold text-emerald-700 transition hover:bg-emerald-100 disabled:cursor-not-allowed disabled:opacity-50"
-                            disabled={
-                              savingReplenishmentDecision ||
-                              decision === "APPROVED"
-                            }
-                          >
-                            Approve
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              handleReplenishmentDecision(
-                                item.medicineId,
-                                "DISMISSED",
-                              )
-                            }
-                            className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700 transition hover:bg-amber-100 disabled:cursor-not-allowed disabled:opacity-50"
-                            disabled={
-                              savingReplenishmentDecision ||
-                              decision === "DISMISSED"
-                            }
-                          >
-                            Dismiss
-                          </button>
-                        </>
-                      )}
+                    <div>
+                      <p className="text-slate-500">Cover days</p>
+                      <p className="mt-0.5 font-semibold text-slate-800 tabular-nums">
+                        {item.coverDays === null ? "n/a" : item.coverDays.toFixed(1)}
+                      </p>
                     </div>
-                    {decision === "APPROVED" && canReceiveStock && (
-                      <button
-                        type="button"
-                        onClick={() => openPurchaseFormForReplenishment(item)}
-                        className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-semibold text-white transition hover:bg-blue-700"
-                      >
-                        Prepare purchase
-                      </button>
-                    )}
-                    <span
-                      className={`inline-flex rounded-full border px-2.5 py-1 text-[10px] font-bold uppercase tracking-[0.14em] ${decisionTone}`}
-                    >
-                      {decision === "PENDING"
-                        ? "Awaiting review"
-                        : decision === "APPROVED"
-                          ? "Approved"
-                          : "Dismissed"}
-                    </span>
-                    {item.review && (
-                          <p className="text-xs text-gray-500">
-                            Reviewed by {item.review.reviewer.name} on{" "}
-                            {new Date(item.review.reviewedAt).toLocaleString()}
-                          </p>
-                    )}
+                    <div>
+                      <p className="text-slate-500">7d projected</p>
+                      <p className="mt-0.5 font-semibold text-slate-800 tabular-nums">
+                        {item.projectedStockAfter7Days.toFixed(1)}
+                      </p>
+                    </div>
                   </div>
+                  <p className="mt-3 text-xs text-slate-500 pt-2 border-t border-slate-200">{item.message}</p>
                 </div>
               );
             })}
           </div>
-        )}
+          );
+        })()}
       </section>
+      )}
 
-      {report && (
-        <details id="section-analytics" className="workspace-disclosure mb-8" open={true}>
-          <summary className="cursor-pointer">Reports and analytics</summary>
-          <div className="workspace-disclosure-content p-6 space-y-8">
+      {report && showOnly("section-analytics") && (
+        <div id="section-analytics" className="space-y-6">
           {session.user.role === "Admin" && adminStatistics && (() => {
             const received = adminStatistics.last30Days?.unitsReceived ?? 0;
             const issued = adminStatistics.last30Days?.unitsIssued ?? 0;
@@ -4216,70 +4568,70 @@ function App() {
             const adjustedPct = Math.max(0, 100 - receivedPct - issuedPct);
 
             return (
-            <section className="mb-8 rounded-2xl border border-slate-800 bg-slate-900/90 p-6 shadow-xl backdrop-blur-xl relative overflow-hidden">
+            <section className="mb-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs  relative overflow-hidden">
               <div className="mb-6 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
                 <div>
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-teal-500/20 text-teal-300 border border-teal-500/40 flex items-center gap-1.5">
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider bg-teal-50 text-teal-700 border border-teal-200 flex items-center gap-1.5">
                       <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                       Operational Oversight
                     </span>
                   </div>
-                  <h2 className="text-xl font-bold text-white tracking-tight">Admin inventory statistics</h2>
-                  <p className="text-sm text-slate-400">
+                  <h2 className="text-xl font-bold text-slate-900 tracking-tight">Admin inventory statistics</h2>
+                  <p className="text-sm text-slate-500">
                     Full operational totals and recent stock movement, visible only to Admin.
                   </p>
                 </div>
-                <p className="text-xs text-slate-400 flex items-center gap-1.5 self-start sm:self-end">
+                <p className="text-xs text-slate-500 flex items-center gap-1.5 self-start sm:self-end">
                   Updated {new Date(adminStatistics.generatedAt).toLocaleString()}
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-3 lg:grid-cols-6">
                 {[
-                  ["Users", `${adminStatistics.activeUsers} active / ${adminStatistics.users} total`],
-                  ["Medicines", `${adminStatistics.activeMedicines} active / ${adminStatistics.medicines} total`],
-                  ["Suppliers", adminStatistics.suppliers],
-                  ["Batches", adminStatistics.batches],
-                  ["Open alerts", `${adminStatistics.openAlerts} / ${adminStatistics.alerts}`],
-                  ["Reviews", adminStatistics.replenishmentReviews],
-                ].map(([label, value]) => (
-                  <div key={label} className="rounded-xl border border-slate-700/70 bg-slate-800/70 p-4 shadow-sm hover:border-teal-500/40 transition-all">
-                    <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">{label}</p>
-                    <p className="mt-1 text-lg font-bold text-white tabular-nums">{value}</p>
+                  ["Users", `${adminStatistics.activeUsers} active / ${adminStatistics.users} total`, "border-t-indigo-500 from-indigo-50/50"],
+                  ["Medicines", `${adminStatistics.activeMedicines} active / ${adminStatistics.medicines} total`, "border-t-teal-500 from-teal-50/50"],
+                  ["Suppliers", adminStatistics.suppliers, "border-t-sky-500 from-sky-50/50"],
+                  ["Batches", adminStatistics.batches, "border-t-violet-500 from-violet-50/50"],
+                  ["Open alerts", `${adminStatistics.openAlerts} / ${adminStatistics.alerts}`, "border-t-rose-500 from-rose-50/50"],
+                  ["Reviews", adminStatistics.replenishmentReviews, "border-t-amber-500 from-amber-50/50"],
+                ].map(([label, value, accent]) => (
+                  <div key={String(label)} className={`rounded-xl border border-slate-200 border-t-[3px] bg-gradient-to-b to-white p-4 shadow-xs transition-all ${accent}`}>
+                    <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">{label}</p>
+                    <p className="mt-1 text-lg font-bold text-slate-900 tabular-nums">{value}</p>
                   </div>
                 ))}
               </div>
 
-              <div className="mt-6 rounded-xl border border-slate-700/60 bg-slate-800/50 p-5 shadow-inner">
+              <div className="mt-6 rounded-xl border border-slate-200 bg-slate-50 p-5 shadow-inner">
                 <div className="flex items-center justify-between mb-4">
-                  <h3 className="font-semibold text-white flex items-center gap-2">
+                  <h3 className="font-semibold text-slate-900 flex items-center gap-2">
                     <span>Last 30 days</span>
-                    <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-slate-700/80 text-slate-300">Throughput Velocity</span>
+                    <span className="text-[10px] font-medium px-2 py-0.5 rounded bg-slate-100 text-slate-600">Throughput Velocity</span>
                   </h3>
-                  <span className="text-xs text-slate-400 hidden sm:inline">Movement Aggregates</span>
+                  <span className="text-xs text-slate-500 hidden sm:inline">Movement Aggregates</span>
                 </div>
                 <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
-                  <div className="rounded-lg bg-slate-900/60 p-3 border border-slate-800">
-                    <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Transactions</p>
-                    <p className="mt-1 text-xl font-bold text-white tabular-nums">{adminStatistics.last30Days?.transactionCount ?? 0}</p>
+                  <div className="rounded-lg bg-slate-50 p-3 border border-slate-200">
+                    <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Transactions</p>
+                    <p className="mt-1 text-xl font-bold text-slate-900 tabular-nums">{adminStatistics.last30Days?.transactionCount ?? 0}</p>
                   </div>
-                  <div className="rounded-lg bg-slate-900/60 p-3 border border-slate-800">
-                    <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Units received</p>
-                    <p className="mt-1 text-xl font-bold text-emerald-400 tabular-nums">{adminStatistics.last30Days?.unitsReceived ?? 0}</p>
+                  <div className="rounded-lg bg-slate-50 p-3 border border-slate-200">
+                    <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Units received</p>
+                    <p className="mt-1 text-xl font-bold text-emerald-700 tabular-nums">{adminStatistics.last30Days?.unitsReceived ?? 0}</p>
                   </div>
-                  <div className="rounded-lg bg-slate-900/60 p-3 border border-slate-800">
-                    <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Units issued</p>
-                    <p className="mt-1 text-xl font-bold text-cyan-400 tabular-nums">{adminStatistics.last30Days?.unitsIssued ?? 0}</p>
+                  <div className="rounded-lg bg-slate-50 p-3 border border-slate-200">
+                    <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Units issued</p>
+                    <p className="mt-1 text-xl font-bold text-sky-700 tabular-nums">{adminStatistics.last30Days?.unitsIssued ?? 0}</p>
                   </div>
-                  <div className="rounded-lg bg-slate-900/60 p-3 border border-slate-800">
-                    <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Adjusted units</p>
-                    <p className="mt-1 text-xl font-bold text-amber-400 tabular-nums">{adminStatistics.last30Days?.adjustedUnits ?? 0}</p>
+                  <div className="rounded-lg bg-slate-50 p-3 border border-slate-200">
+                    <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Adjusted units</p>
+                    <p className="mt-1 text-xl font-bold text-amber-700 tabular-nums">{adminStatistics.last30Days?.adjustedUnits ?? 0}</p>
                   </div>
                 </div>
 
                 {/* Visual Proportional Flow Bar */}
-                <div className="mt-4 pt-3 border-t border-slate-700/50">
-                  <div className="flex items-center justify-between text-xs text-slate-400 mb-2">
+                <div className="mt-4 pt-3 border-t border-slate-200">
+                  <div className="flex items-center justify-between text-xs text-slate-500 mb-2">
                     <span>Stock Movement Ratio</span>
                     <div className="flex items-center gap-3">
                       <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-400"></span> Received ({receivedPct}%)</span>
@@ -4287,7 +4639,7 @@ function App() {
                       <span className="flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-amber-400"></span> Adjusted ({adjustedPct}%)</span>
                     </div>
                   </div>
-                  <div className="w-full h-2.5 rounded-full bg-slate-900 overflow-hidden flex">
+                  <div className="w-full h-2.5 rounded-full bg-white overflow-hidden flex">
                     <div style={{ width: `${receivedPct}%` }} className="bg-emerald-500 transition-all" title="Received" />
                     <div style={{ width: `${issuedPct}%` }} className="bg-cyan-500 transition-all" title="Issued" />
                     <div style={{ width: `${adjustedPct}%` }} className="bg-amber-500 transition-all" title="Adjusted" />
@@ -4296,59 +4648,59 @@ function App() {
               </div>
             </section>
           );})()}
-          <section className="mb-8 rounded-2xl border border-slate-700/60 bg-slate-900/90 p-6 shadow-xl backdrop-blur-xl">
+          <section className="mb-8 rounded-2xl border border-slate-200 bg-white p-6 shadow-xs ">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h2 className="text-xl font-bold text-white tracking-tight">
+                <h2 className="text-xl font-bold text-slate-900 tracking-tight">
                   Inventory analytics
                 </h2>
-                <p className="text-sm text-slate-400">
+                <p className="text-sm text-slate-500">
                   Operational metrics from recorded inventory activity.
                 </p>
               </div>
             </div>
             <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
-              <div className="bg-slate-800/70 p-5 rounded-xl border border-slate-700/70 hover:border-teal-500/40 transition-all shadow-sm">
-                <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Suppliers</p>
-                <p className="text-2xl font-bold text-white tabular-nums mt-1">
+              <div className="bg-gradient-to-b from-sky-50/50 to-white p-5 rounded-xl border border-slate-200 border-t-[3px] border-t-sky-500 transition-all shadow-xs">
+                <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Suppliers</p>
+                <p className="text-2xl font-bold text-slate-900 tabular-nums mt-1">
                   {report.supplierCount}
                 </p>
               </div>
-              <div className="bg-slate-800/70 p-5 rounded-xl border border-slate-700/70 hover:border-teal-500/40 transition-all shadow-sm">
-                <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Batches</p>
-                <p className="text-2xl font-bold text-white tabular-nums mt-1">
+              <div className="bg-gradient-to-b from-violet-50/50 to-white p-5 rounded-xl border border-slate-200 border-t-[3px] border-t-violet-500 transition-all shadow-xs">
+                <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Batches</p>
+                <p className="text-2xl font-bold text-slate-900 tabular-nums mt-1">
                   {report.batchCount}
                 </p>
               </div>
-              <div className="bg-slate-800/70 p-5 rounded-xl border border-slate-700/70 hover:border-teal-500/40 transition-all shadow-sm">
-                <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Units available</p>
-                <p className="text-2xl font-bold text-emerald-400 tabular-nums mt-1">
+              <div className="bg-gradient-to-b from-emerald-50/50 to-white p-5 rounded-xl border border-slate-200 border-t-[3px] border-t-emerald-500 transition-all shadow-xs">
+                <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Units available</p>
+                <p className="text-2xl font-bold text-emerald-700 tabular-nums mt-1">
                   {report.totalUnits}
                 </p>
               </div>
-              <div className="bg-slate-800/70 p-5 rounded-xl border border-slate-700/70 hover:border-teal-500/40 transition-all shadow-sm">
-                <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Units issued</p>
-                <p className="text-2xl font-bold text-cyan-400 tabular-nums mt-1">
+              <div className="bg-gradient-to-b from-teal-50/50 to-white p-5 rounded-xl border border-slate-200 border-t-[3px] border-t-teal-600 transition-all shadow-xs">
+                <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Units issued</p>
+                <p className="text-2xl font-bold text-teal-700 tabular-nums mt-1">
                   {report.issuedUnits}
                 </p>
               </div>
-              <div className="bg-slate-800/70 p-5 rounded-xl border border-slate-700/70 hover:border-teal-500/40 transition-all shadow-sm">
-                <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Inventory cost</p>
-                <p className="text-2xl font-bold text-indigo-300 tabular-nums mt-1">
+              <div className="bg-gradient-to-b from-indigo-50/50 to-white p-5 rounded-xl border border-slate-200 border-t-[3px] border-t-indigo-500 transition-all shadow-xs">
+                <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Inventory cost</p>
+                <p className="text-2xl font-bold text-indigo-700 tabular-nums mt-1">
                   {report.inventoryCost.toFixed(2)}
                 </p>
               </div>
             </div>
 
-            <div className="mt-6 bg-slate-800/60 rounded-xl border border-slate-700/60 p-6 shadow-md">
+            <div className="mt-6 bg-slate-50 rounded-xl border border-slate-200 p-6 shadow-xs">
               <div className="flex items-center justify-between mb-4">
-                <h3 className="font-bold text-white">
+                <h3 className="font-bold text-slate-900">
                   Most issued medicines
                 </h3>
-                <span className="text-xs text-teal-400">High Turnover Dispensary Queue</span>
+                <span className="text-xs text-teal-700">High Turnover Dispensary Queue</span>
               </div>
               {report.topIssuedMedicines.length === 0 ? (
-                <p className="text-slate-400 text-sm">
+                <p className="text-slate-500 text-sm">
                   No stock-out activity has been recorded yet.
                 </p>
               ) : (() => {
@@ -4360,25 +4712,25 @@ function App() {
                     return (
                     <div
                       key={medicine.medicineId}
-                      className="p-3 rounded-lg bg-slate-900/60 border border-slate-800 hover:border-slate-700 transition"
+                      className="p-3 rounded-lg bg-slate-50 border border-slate-200 hover:border-slate-200 transition"
                     >
                       <div className="flex items-center justify-between text-sm mb-1.5">
                         <div className="flex items-center gap-2">
-                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-500/20 text-teal-300 border border-teal-500/40">
+                          <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-teal-50 text-teal-700 border border-teal-200">
                             #{idx + 1}
                           </span>
-                          <span className="font-medium text-white">
+                          <span className="font-medium text-slate-900">
                             {medicine.medicineName}
                           </span>
                         </div>
-                        <span className="text-slate-300 text-xs tabular-nums">
+                        <span className="text-slate-600 text-xs tabular-nums">
                           {medicine.quantityIssued} units issued
                         </span>
                       </div>
-                      <div className="w-full h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                      <div className="w-full h-1.5 rounded-full bg-slate-100 overflow-hidden">
                         <div
                           style={{ width: `${pct}%` }}
-                          className="h-full rounded-full bg-gradient-to-r from-teal-500 to-indigo-500 transition-all"
+                          className="h-full rounded-full bg-teal-600 transition-all"
                         />
                       </div>
                     </div>
@@ -4387,11 +4739,11 @@ function App() {
               );})()}
             </div>
 
-            <div className="mt-6 bg-slate-800/60 rounded-xl border border-slate-700/60 p-6 shadow-md">
+            <div className="mt-6 bg-slate-50 rounded-xl border border-slate-200 p-6 shadow-xs">
               <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
                 <div>
-                  <h3 className="font-bold text-white">Research model evaluation</h3>
-                  <p className="mt-1 text-sm text-slate-400">
+                  <h3 className="font-bold text-slate-900">Research model evaluation</h3>
+                  <p className="mt-1 text-sm text-slate-500">
                     {forecastMl?.metrics?.data_source === "operational"
                       ? "Operational demand evaluation (advisory model; governance sign-off required before autonomous use)."
                       : "Synthetic research data only. These metrics are not production forecasts."}
@@ -4399,7 +4751,7 @@ function App() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2 self-start sm:self-center">
                   {forecastMl?.available && (
-                    <span className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-indigo-500/20 text-indigo-300 border border-indigo-500/40">
+                    <span className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">
                       {forecastMl.metrics?.data_source === "operational"
                         ? "Operational Model Evaluation"
                         : "Research Model Evaluation"}
@@ -4410,7 +4762,7 @@ function App() {
                       type="button"
                       onClick={() => void handleRetrainMlModel()}
                       disabled={retrainingMl}
-                      className="rounded-lg border border-teal-500/40 bg-teal-500/15 px-3 py-1.5 text-xs font-semibold text-teal-200 transition hover:bg-teal-500/25 disabled:cursor-not-allowed disabled:opacity-50"
+                      className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-700 transition hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       {retrainingMl ? "Retraining Python ML..." : "Retrain Python ML model"}
                     </button>
@@ -4418,12 +4770,12 @@ function App() {
                 </div>
               </div>
               {mlRetrainMessage && (
-                <p className="mt-3 rounded-lg border border-indigo-500/30 bg-indigo-950/40 px-3 py-2 text-xs text-indigo-200">
+                <p className="mt-3 rounded-lg border border-indigo-200 bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
                   {mlRetrainMessage}
                 </p>
               )}
               {!forecastMl?.available || !forecastMl.metrics ? (
-                <p className="mt-3 text-sm text-slate-400">
+                <p className="mt-3 text-sm text-slate-500">
                   No evaluated research model is currently available.
                 </p>
               ) : (() => {
@@ -4437,43 +4789,43 @@ function App() {
                 return (
                 <div className="mt-4 space-y-4">
                   <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                    <div className="rounded-xl border border-slate-700/70 bg-slate-900/60 p-4">
-                      <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Model / dataset</p>
-                      <p className="mt-1 font-semibold text-white text-sm">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                      <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Model / dataset</p>
+                      <p className="mt-1 font-semibold text-slate-900 text-sm">
                         {forecastMl.metrics.model} / {forecastMl.metrics.dataset}
                       </p>
                     </div>
-                    <div className="rounded-xl border border-slate-700/70 bg-slate-900/60 p-4">
-                      <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">MAE / RMSE (units)</p>
-                      <p className="mt-1 text-2xl font-bold text-teal-400 tabular-nums">
-                        {mae.toFixed(2)} <span className="text-sm font-medium text-slate-400">/ {rmse.toFixed(2)}</span>
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                      <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">MAE / RMSE (units)</p>
+                      <p className="mt-1 text-2xl font-bold text-teal-700 tabular-nums">
+                        {mae.toFixed(2)} <span className="text-sm font-medium text-slate-500">/ {rmse.toFixed(2)}</span>
                       </p>
                     </div>
-                    <div className="rounded-xl border border-slate-700/70 bg-slate-900/60 p-4">
-                      <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">Naive baseline MAE</p>
-                      <p className="mt-1 text-2xl font-bold text-slate-400 tabular-nums">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                      <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">Naive baseline MAE</p>
+                      <p className="mt-1 text-2xl font-bold text-slate-500 tabular-nums">
                         {baseline.toFixed(2)}
                       </p>
                     </div>
-                    <div className="rounded-xl border border-slate-700/70 bg-slate-900/60 p-4">
-                      <p className="text-xs font-medium text-slate-400 uppercase tracking-wider">7-day MA baseline MAE</p>
-                      <p className="mt-1 text-2xl font-bold text-slate-400 tabular-nums">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                      <p className="text-xs font-medium text-slate-500 uppercase tracking-wider">7-day MA baseline MAE</p>
+                      <p className="mt-1 text-2xl font-bold text-slate-500 tabular-nums">
                         {ma7Mae != null ? ma7Mae.toFixed(2) : "n/a"}
                       </p>
                     </div>
                   </div>
 
-                  <div className="rounded-xl border border-teal-500/30 bg-teal-500/10 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs text-teal-300">
+                  <div className="rounded-xl border border-teal-200 bg-teal-50 p-3.5 flex flex-wrap items-center justify-between gap-2 text-xs text-teal-700">
                     <span className="flex items-center gap-1.5">
-                      <span className="text-emerald-400">⚡</span>
+                      <span className="text-emerald-700">⚡</span>
                       Model Error Gain: <strong>{improvement}% lower error</strong> vs naive baseline
                       {forecastMl.metrics.data_profile && (
-                        <span className="text-slate-300 ml-2">
+                        <span className="text-slate-600 ml-2">
                           ({forecastMl.metrics.data_profile.rows.toLocaleString()} rows · {forecastMl.metrics.data_profile.medicines} medicines · {forecastMl.metrics.data_profile.unique_days} days)
                         </span>
                       )}
                     </span>
-                    <span className="text-slate-400 hidden sm:inline">
+                    <span className="text-slate-500 hidden sm:inline">
                       {isOperational ? "Calibrated on operational demand series" : "Calibrated on synthetic series"}
                     </span>
                   </div>
@@ -4482,8 +4834,8 @@ function App() {
                     (forecastMl.metrics.model_selection?.comparison?.length ?? 0) > 0) && (
                     <div className="grid gap-4 lg:grid-cols-2">
                       {forecastMl.metrics.metrics.top_feature_importance?.length > 0 && (
-                        <div className="rounded-xl border border-slate-700/70 bg-slate-900/60 p-4">
-                          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-300 mb-3">
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-3">
                             Top signal drivers
                           </h4>
                           <div className="space-y-2">
@@ -4493,10 +4845,10 @@ function App() {
                               return topFeatures.map((item) => (
                                 <div key={item.feature} className="space-y-1">
                                   <div className="flex items-center justify-between text-xs">
-                                    <span className="text-slate-200 font-medium">{item.feature}</span>
-                                    <span className="text-slate-400 tabular-nums">{Math.round(item.importance)}</span>
+                                    <span className="text-slate-700 font-medium">{item.feature}</span>
+                                    <span className="text-slate-500 tabular-nums">{Math.round(item.importance)}</span>
                                   </div>
-                                  <div className="h-1.5 w-full rounded-full bg-slate-800 overflow-hidden">
+                                  <div className="h-1.5 w-full rounded-full bg-slate-100 overflow-hidden">
                                     <div
                                       style={{ width: `${Math.round((item.importance / maxImportance) * 100)}%` }}
                                       className="h-full rounded-full bg-gradient-to-r from-indigo-500 to-teal-400"
@@ -4510,8 +4862,8 @@ function App() {
                       )}
 
                       {(forecastMl.metrics.model_selection?.comparison?.length ?? 0) > 0 && (
-                        <div className="rounded-xl border border-slate-700/70 bg-slate-900/60 p-4">
-                          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-300 mb-3">
+                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                          <h4 className="text-xs font-semibold uppercase tracking-wider text-slate-600 mb-3">
                             Rolling CV model benchmark
                           </h4>
                           <div className="space-y-1.5">
@@ -4522,15 +4874,15 @@ function App() {
                                   key={entry.model}
                                   className={`flex items-center justify-between rounded-lg px-2.5 py-1.5 text-xs ${
                                     isSelected
-                                      ? "bg-teal-500/15 border border-teal-500/30 text-teal-200"
-                                      : "bg-slate-800/60 text-slate-300"
+                                      ? "bg-teal-50 border border-teal-200 text-teal-700"
+                                      : "bg-slate-50 text-slate-600"
                                   }`}
                                 >
                                   <span className="font-medium truncate">
                                     {entry.model}
                                     {isSelected && " (active)"}
                                   </span>
-                                  <span className="tabular-nums text-slate-300 shrink-0 ml-2">
+                                  <span className="tabular-nums text-slate-600 shrink-0 ml-2">
                                     MAE {entry.mean_mae.toFixed(3)} · RMSE {entry.mean_rmse.toFixed(3)}
                                   </span>
                                 </div>
@@ -4545,22 +4897,22 @@ function App() {
               );})()}
             </div>
 
-            <div className="mt-6 bg-slate-800/60 rounded-xl border border-slate-700/60 p-6 shadow-md">
+            <div className="mt-6 bg-slate-50 rounded-xl border border-slate-200 p-6 shadow-xs">
               <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
                 <div>
-                  <h3 className="font-bold text-white">Forecast baseline</h3>
-                  <p className="text-sm text-slate-400 mt-1">
+                  <h3 className="font-bold text-slate-900">Forecast baseline</h3>
+                  <p className="text-sm text-slate-500 mt-1">
                     Model evaluation and next-period demand outlook.
                   </p>
                 </div>
-                <label className="text-sm text-slate-300">
+                <label className="text-sm text-slate-600">
                   <span className="sr-only">Select forecast item</span>
                   <select
                     value={effectiveForecastMedicineId ?? ""}
                     onChange={(event) =>
                       setSelectedForecastMedicineId(Number(event.target.value))
                     }
-                    className="w-full rounded-lg border border-slate-700 bg-slate-950 text-slate-100 px-3 py-2 md:w-64 focus:border-teal-400 focus:outline-none"
+                    className="w-full rounded-lg border border-slate-200 bg-slate-50 text-slate-800 px-3 py-2 md:w-64 focus:border-teal-400 focus:outline-none"
                     disabled={medicines.length === 0}
                   >
                     {medicines.map((medicine) => (
@@ -4573,35 +4925,35 @@ function App() {
               </div>
 
               {!forecastBaseline ? (
-                <p className="mt-4 text-slate-400 text-sm">
+                <p className="mt-4 text-slate-500 text-sm">
                   Forecast baseline is unavailable for the selected medicine.
                 </p>
               ) : (
                 <>
                   <div className="mt-4 grid gap-3 sm:grid-cols-3">
-                    <div className="rounded-xl border border-slate-700/70 bg-slate-900/60 p-4">
-                      <p className="text-xs uppercase tracking-[0.16em] text-slate-400">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                      <p className="text-xs uppercase tracking-[0.16em] text-slate-500">
                         MAE
                       </p>
-                      <p className="mt-1 text-2xl font-bold text-white tabular-nums">
+                      <p className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
                         {forecastBaseline.evaluation?.mae == null
                           ? "n/a"
                           : Number(forecastBaseline.evaluation.mae).toFixed(2)}
                       </p>
                     </div>
-                    <div className="rounded-xl border border-slate-700/70 bg-slate-900/60 p-4">
-                      <p className="text-xs uppercase tracking-[0.16em] text-slate-400">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                      <p className="text-xs uppercase tracking-[0.16em] text-slate-500">
                         Observations
                       </p>
-                      <p className="mt-1 text-2xl font-bold text-white tabular-nums">
+                      <p className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
                         {forecastBaseline.evaluation?.observations ?? 0}
                       </p>
                     </div>
-                    <div className="rounded-xl border border-slate-700/70 bg-slate-900/60 p-4">
-                      <p className="text-xs uppercase tracking-[0.16em] text-slate-400">
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                      <p className="text-xs uppercase tracking-[0.16em] text-slate-500">
                         Status
                       </p>
-                      <p className="mt-1 text-lg font-bold text-teal-400 tabular-nums flex items-center gap-2">
+                      <p className="mt-1 text-lg font-bold text-teal-700 tabular-nums flex items-center gap-2">
                         <span className="w-2 h-2 rounded-full bg-emerald-400" />
                         {forecastBaseline.evaluation?.readiness?.status ===
                         "READY_FOR_BASELINE"
@@ -4611,17 +4963,17 @@ function App() {
                     </div>
                   </div>
 
-                  <div className="mt-5 rounded-xl border border-indigo-500/30 bg-indigo-950/40 p-4">
+                  <div className="mt-5 rounded-xl border border-indigo-200 bg-indigo-50 p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <h4 className="font-semibold text-white">
+                      <h4 className="font-semibold text-slate-900">
                         LightGBM next-day prediction
                         {effectiveLightGbmPrediction?.model && (
-                          <span className="ml-2 text-xs font-normal text-indigo-300">
+                          <span className="ml-2 text-xs font-normal text-indigo-700">
                             ({effectiveLightGbmPrediction.model})
                           </span>
                         )}
                       </h4>
-                      <span className="rounded-full bg-indigo-500/20 border border-indigo-500/40 px-3 py-1 text-xs font-medium text-indigo-300">
+                      <span className="rounded-full bg-indigo-50 border border-indigo-200 px-3 py-1 text-xs font-medium text-indigo-700">
                         {!effectiveLightGbmPrediction
                           ? "Model unavailable"
                           : effectiveLightGbmPrediction.trainingDataSource === "synthetic"
@@ -4630,41 +4982,41 @@ function App() {
                       </span>
                     </div>
                     {!selectedLightGbmForecast ? (
-                      <p className="mt-2 text-sm text-slate-300">
+                      <p className="mt-2 text-sm text-slate-600">
                         The model prediction is unavailable. Check the API model artifact and try again.
                       </p>
                     ) : selectedLightGbmForecast.status === "READY" ? (
-                      <div className="mt-2 space-y-1 text-sm text-slate-200">
+                      <div className="mt-2 space-y-1 text-sm text-slate-700">
                         <p>
                           Predicted demand for {selectedLightGbmForecast.forecastDate}: {" "}
-                          <strong className="text-teal-300">{selectedLightGbmForecast.predictedQuantity?.toFixed(2)} units</strong>
-                          <span className="ml-2 text-indigo-300">
+                          <strong className="text-teal-700">{selectedLightGbmForecast.predictedQuantity?.toFixed(2)} units</strong>
+                          <span className="ml-2 text-indigo-700">
                             ({selectedLightGbmForecast.historyDays} history days, {selectedLightGbmForecast.demandDays} active demand days)
                           </span>
                         </p>
                         {selectedLightGbmForecast.predictedAverageDailyDemand != null && (
-                          <p className="text-xs text-slate-300">
+                          <p className="text-xs text-slate-600">
                             7-day LightGBM average outlook:{" "}
-                            <strong className="text-indigo-200">{selectedLightGbmForecast.predictedAverageDailyDemand.toFixed(2)} units/day</strong>
+                            <strong className="text-indigo-700">{selectedLightGbmForecast.predictedAverageDailyDemand.toFixed(2)} units/day</strong>
                           </p>
                         )}
                       </div>
                     ) : (
-                      <p className="mt-2 text-sm text-slate-400">
+                      <p className="mt-2 text-sm text-slate-500">
                         Not enough recorded demand for this medicine. The model needs 30 days of history.
                       </p>
                     )}
                     {effectiveLightGbmPrediction?.trainingDataSource === "synthetic" && (
-                      <p className="mt-2 text-xs text-indigo-300/80">
+                      <p className="mt-2 text-xs text-indigo-700/80">
                         Demo inference uses this medicine's recent stock issues, but the model was trained on synthetic data and is not production-calibrated.
                       </p>
                     )}
                   </div>
 
                   <div className="mt-6">
-                    <h4 className="font-semibold text-white mb-3 flex items-center justify-between">
+                    <h4 className="font-semibold text-slate-900 mb-3 flex items-center justify-between">
                       <span>Next {forecastBaseline.forecast.length} day forecast</span>
-                      <span className="text-xs text-slate-400">LightGBM ML vs 7-day moving average</span>
+                      <span className="text-xs text-slate-500">LightGBM ML vs 7-day moving average</span>
                     </h4>
                     <div className="space-y-2">
                       {forecastBaseline.forecast.map((point, index) => {
@@ -4674,18 +5026,18 @@ function App() {
                         return (
                           <div
                             key={`${forecastBaseline.medicineId}-${point.date}`}
-                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-700/70 bg-slate-900/60 px-3 py-2 text-sm"
+                            className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
                           >
-                            <span className="font-medium text-slate-200">
+                            <span className="font-medium text-slate-700">
                               {new Date(mlPoint?.date ?? point.date).toLocaleDateString()}
                             </span>
                             <div className="flex items-center gap-4 tabular-nums">
                               {mlPoint && (
-                                <span className="text-indigo-300 font-semibold">
+                                <span className="text-indigo-700 font-semibold">
                                   ML: {mlPoint.predictedQuantity.toFixed(2)} units
                                 </span>
                               )}
-                              <span className="text-teal-300 font-semibold">
+                              <span className="text-teal-700 font-semibold">
                                 Baseline: {Number(point.predictedQuantity ?? 0).toFixed(2)} units
                               </span>
                             </div>
@@ -4699,34 +5051,49 @@ function App() {
             </div>
           </section>
         </div>
-        </details>
+      )}
+      </div>
       )}
 
-      <div id="section-medicines" className="bg-slate-900/80 rounded-2xl shadow-xl border border-slate-700/60 overflow-hidden mb-8 backdrop-blur-md">
-        <div className="p-6 border-b border-slate-800 bg-slate-950/40 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+      {/* Section 03: Formulary Catalog */}
+      {showOnly("section-medicines") && (
+      <div className="mb-6">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between mb-4">
           <div>
-            <h2 className="text-xl font-bold text-white tracking-tight">
+            <p className="section-kicker">03 · Formulary Catalog</p>
+            <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+              Medicine Inventory & Reorder Thresholds
+            </h2>
+          </div>
+          <span className="text-xs font-medium text-slate-500">
+            Showing {filteredMedicines.length} of {medicines.length} items
+          </span>
+        </div>
+
+      <div id="section-medicines" className="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden ">
+        <div className="p-6 border-b border-slate-200 bg-slate-50 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h2 className="text-xl font-bold text-slate-900 tracking-tight">
               Inventory Overview
             </h2>
-            <p className="text-xs text-slate-400 mt-0.5">
+            <p className="text-xs text-slate-500 mt-0.5">
               Comprehensive catalog of pharmaceutical formulations and current stock levels
             </p>
           </div>
-          <label className="text-sm text-slate-300">
+          <label className="text-sm text-slate-600">
             <span className="sr-only">Search medicines</span>
             <input
               type="search"
               value={medicineSearch}
               onChange={(event) => setMedicineSearch(event.target.value)}
               placeholder="Search by name or barcode"
-              className="w-full md:w-80 border border-slate-700 bg-slate-950/80 text-slate-100 rounded-lg px-3 py-2 text-sm focus:border-teal-400 focus:outline-none"
+              className="w-full md:w-80 border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2 text-sm focus:border-teal-400 focus:outline-none"
             />
           </label>
         </div>
-        {error && <p className="p-6 text-red-400 bg-red-950/40 border-b border-red-800/40">{error}</p>}
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto overflow-y-auto max-h-[440px]">
           <table className="w-full text-left">
-            <thead className="bg-slate-950/70 text-slate-400 text-xs font-semibold uppercase tracking-wider border-b border-slate-800">
+            <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wider border-b border-slate-200">
               <tr>
                 <th className="px-6 py-4">Generic Name</th>
                 <th className="px-6 py-4">Brand Name</th>
@@ -4734,14 +5101,14 @@ function App() {
                 <th className="px-6 py-4">Unit</th>
                 <th className="px-6 py-4">Status</th>
                 <th className="px-6 py-4">Reorder Level</th>
-                <th className="px-6 py-4 text-right">Actions</th>
+                {canWriteMedicines && <th className="px-6 py-4 text-right">Actions</th>}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-800/60">
+            <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={canWriteMedicines ? 7 : 6}
                     className="inventory-empty-cell"
                   >
                     Loading inventory data...
@@ -4750,7 +5117,7 @@ function App() {
               ) : filteredMedicines.length === 0 && !error ? (
                 <tr>
                   <td
-                    colSpan={7}
+                    colSpan={canWriteMedicines ? 7 : 6}
                     className="inventory-empty-cell"
                   >
                     {medicines.length === 0
@@ -4760,36 +5127,36 @@ function App() {
                 </tr>
               ) : (
                 filteredMedicines.map((med) => (
-                  <tr key={med.id} className="hover:bg-slate-800/40 transition">
-                    <td className="px-6 py-4 font-semibold text-white">
+                  <tr key={med.id} className="hover:bg-slate-50 transition">
+                    <td className="px-6 py-4 font-semibold text-slate-900">
                       {med.genericName}
                     </td>
-                    <td className="px-6 py-4 text-slate-300 text-sm">{med.brandName}</td>
-                    <td className="px-6 py-4 text-slate-400 text-sm">
+                    <td className="px-6 py-4 text-slate-600 text-sm">{med.brandName}</td>
+                    <td className="px-6 py-4 text-slate-500 text-sm">
                       {med.manufacturer || "-"}
                     </td>
-                    <td className="px-6 py-4 text-slate-300 text-sm">{med.unit}</td>
+                    <td className="px-6 py-4 text-slate-600 text-sm">{med.unit}</td>
                     <td className="px-6 py-4">
                       {med.active ? (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
                           Active
                         </span>
                       ) : (
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-800 text-slate-400 border border-slate-700">
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-500 border border-slate-200">
                           Inactive
                         </span>
                       )}
                     </td>
-                    <td className="px-6 py-4 text-slate-300 text-sm">
+                    <td className="px-6 py-4 text-slate-600 text-sm">
                       <div className="flex flex-col gap-1">
                         <div className="flex items-center gap-1.5">
-                          <span className={availableMedicineUnits(med) <= med.reorderLevel ? "text-rose-400 font-bold" : availableMedicineUnits(med) <= med.reorderLevel * 2 ? "text-amber-400 font-semibold" : "text-teal-400 font-semibold"}>
+                          <span className={availableMedicineUnits(med) <= med.reorderLevel ? "text-rose-600 font-bold" : availableMedicineUnits(med) <= med.reorderLevel * 2 ? "text-amber-700 font-semibold" : "text-teal-700 font-semibold"}>
                             {availableMedicineUnits(med)}
                           </span>
                           <span className="text-slate-500">/</span>
-                          <span className="text-slate-400">{med.reorderLevel}</span>
+                          <span className="text-slate-500">{med.reorderLevel}</span>
                         </div>
-                        <div className="w-20 h-1 rounded-full bg-slate-800 overflow-hidden">
+                        <div className="w-20 h-1 rounded-full bg-slate-100 overflow-hidden">
                           <div
                             className={`h-full rounded-full transition-all ${
                               availableMedicineUnits(med) <= med.reorderLevel
@@ -4805,16 +5172,16 @@ function App() {
                         </div>
                       </div>
                     </td>
-                    <td className="px-6 py-4 text-right">
-                      {canWriteMedicines && (
+                    {canWriteMedicines && (
+                      <td className="px-6 py-4 text-right">
                         <button
                           onClick={() => openEditForm(med)}
-                          className="text-teal-400 hover:text-teal-300 font-medium"
+                          className="text-teal-700 hover:text-teal-700 font-medium"
                         >
                           Edit
                         </button>
-                      )}
-                    </td>
+                      </td>
+                    )}
                   </tr>
                 ))
               )}
@@ -4822,54 +5189,78 @@ function App() {
           </table>
         </div>
       </div>
+      </div>
+      )}
 
-      <details className="workspace-disclosure mb-8">
-        <summary className="cursor-pointer">
-          Management and history
-        </summary>
-        <div className="workspace-disclosure-content">
-          <section id="section-categories" className="mt-8 bg-slate-900/80 rounded-2xl shadow-xl border border-slate-700/60 overflow-hidden backdrop-blur-md">
-            <div className="p-6 border-b border-slate-800 bg-slate-950/40">
-              <h2 className="text-xl font-bold text-white tracking-tight">Categories</h2>
+      {/* Section 04: Ledger & Administration */}
+      {showOnly(
+        "section-categories",
+        "section-suppliers",
+        "section-purchases",
+        "section-batches",
+        "section-transactions",
+        "section-audit",
+        "section-users",
+      ) && (
+      <div className="mb-8 space-y-5">
+        <div className="flex flex-col gap-1 sm:flex-row sm:items-end sm:justify-between">
+          <div>
+            <p className="section-kicker">04 · Ledger & Administration</p>
+            <h2 className="text-lg font-bold text-slate-900 tracking-tight">
+              Master Data, Stock Ledgers & Governance
+            </h2>
+          </div>
+          <span className="text-xs font-medium text-slate-500">
+            {batches.length} batches · {purchases.length} purchases · {transactions.length} movements
+          </span>
+        </div>
+
+          {showOnly("section-categories") && (
+          <section id="section-categories" className="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden ">
+            <div className="p-6 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <h2 className="text-xl font-bold text-slate-900 tracking-tight">Categories</h2>
+              <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                {categories.length}
+              </span>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto overflow-y-auto max-h-[320px]">
               <table className="w-full text-left">
-                <thead className="bg-slate-950/70 text-slate-400 text-xs font-semibold uppercase tracking-wider border-b border-slate-800">
+                <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wider border-b border-slate-200">
                   <tr>
                     <th className="px-6 py-4">Category</th>
                     <th className="px-6 py-4">Description</th>
-                    <th className="px-6 py-4 text-right">Actions</th>
+                    {canWriteMedicines && <th className="px-6 py-4 text-right">Actions</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-slate-100">
                   {categories.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={3}
-                        className="px-6 py-8 text-center text-gray-500"
+                        colSpan={canWriteMedicines ? 3 : 2}
+                        className="px-6 py-8 text-center text-slate-500"
                       >
                         No categories have been added yet.
                       </td>
                     </tr>
                   ) : (
                     categories.map((category) => (
-                      <tr key={category.id}>
-                        <td className="px-6 py-4 font-semibold text-white">
+                      <tr key={category.id} className="hover:bg-slate-50 transition">
+                        <td className="px-6 py-4 font-semibold text-slate-900">
                           {category.name}
                         </td>
-                        <td className="px-6 py-4 text-slate-300 text-sm">
+                        <td className="px-6 py-4 text-slate-600 text-sm">
                           {category.description || "-"}
                         </td>
-                        <td className="px-6 py-4 text-right">
-                          {canWriteMedicines && (
+                        {canWriteMedicines && (
+                          <td className="px-6 py-4 text-right">
                             <button
                               onClick={() => openEditCategoryForm(category)}
-                              className="text-teal-400 hover:text-teal-300 font-medium"
+                              className="text-teal-700 hover:text-teal-700 font-medium"
                             >
                               Edit
                             </button>
-                          )}
-                        </td>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}
@@ -4877,29 +5268,108 @@ function App() {
               </table>
             </div>
           </section>
+          )}
 
-          {canManageUsers && (
-            <section id="section-users" className="mt-8 overflow-hidden rounded-2xl border border-slate-700/60 bg-slate-900/80 shadow-xl backdrop-blur-md">
-              <div className="flex flex-col gap-3 border-b border-slate-800 bg-slate-950/40 p-6 sm:flex-row sm:items-center sm:justify-between">
+          {showOnly("section-suppliers") && (
+          <section id="section-suppliers" className="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden ">
+            <div className="p-6 border-b border-slate-200 bg-slate-50 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+              <div className="flex items-center gap-2.5">
+                <h2 className="text-xl font-bold text-slate-900 tracking-tight">Suppliers</h2>
+                <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                  {filteredSuppliers.length}
+                </span>
+              </div>
+              <label>
+                <span className="sr-only">Search suppliers</span>
+                <input
+                  type="search"
+                  value={supplierSearch}
+                  onChange={(event) => setSupplierSearch(event.target.value)}
+                  placeholder="Search suppliers"
+                  className="w-full md:w-64 border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2 text-sm focus:border-teal-400 focus:outline-none"
+                />
+              </label>
+            </div>
+            <div className="overflow-x-auto overflow-y-auto max-h-[320px]">
+              <table className="w-full text-left">
+                <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wider border-b border-slate-200">
+                  <tr>
+                    <th className="px-6 py-4">Supplier</th>
+                    <th className="px-6 py-4">Contact</th>
+                    <th className="px-6 py-4">Batches</th>
+                    {canManageSuppliers && <th className="px-6 py-4 text-right">Actions</th>}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {filteredSuppliers.length === 0 ? (
+                    <tr>
+                      <td
+                        colSpan={canManageSuppliers ? 4 : 3}
+                        className="px-6 py-8 text-center text-slate-500"
+                      >
+                        {suppliers.length === 0
+                          ? "No suppliers have been added yet."
+                          : "No suppliers match this search."}
+                      </td>
+                    </tr>
+                  ) : (
+                    filteredSuppliers.map((supplier) => (
+                      <tr key={supplier.id} className="hover:bg-slate-50 transition">
+                        <td className="px-6 py-4 font-semibold text-slate-900">
+                          {supplier.name}
+                        </td>
+                        <td className="px-6 py-4 text-slate-600 text-sm">
+                          {supplier.contactInfo || "-"}
+                        </td>
+                        <td className="px-6 py-4 text-slate-600 text-sm">
+                          {supplier._count?.batches ?? 0}
+                        </td>
+                        {canManageSuppliers && (
+                          <td className="px-6 py-4 text-right">
+                            <button
+                              onClick={() => openEditSupplierForm(supplier)}
+                              className="text-teal-700 hover:text-teal-700 font-medium"
+                            >
+                              Edit
+                            </button>
+                          </td>
+                        )}
+                      </tr>
+                    ))
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </section>
+          )}
+
+          {canManageUsers && showOnly("section-users") && (
+            <section id="section-users" className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs ">
+              <div className="flex flex-col gap-3 border-b border-slate-200 bg-slate-50 p-6 sm:flex-row sm:items-center sm:justify-between">
                 <div>
-                  <h2 className="text-xl font-bold text-white tracking-tight">
-                    User access
-                  </h2>
-                  <p className="mt-1 text-sm text-slate-400">
+                  <div className="flex items-center gap-2.5">
+                    <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+                      User access
+                    </h2>
+                    <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                      {managedUsers.length}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-sm text-slate-500">
                     Manage account details and assigned roles.
                   </p>
                 </div>
                 <button
                   onClick={openCreateUserForm}
                   disabled={managedRoles.length === 0}
-                  className="rounded-xl bg-gradient-to-r from-teal-500 to-teal-600 px-4 py-2 text-sm font-semibold text-white hover:from-teal-400 hover:to-teal-500 shadow-md shadow-teal-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                  className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 shadow-xs disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Add user
                 </button>
               </div>
-              <div className="overflow-x-auto">
+              <div className="overflow-x-auto overflow-y-auto max-h-[340px]">
                 <table className="w-full text-left">
-                  <thead className="border-b border-slate-800 bg-slate-950/70 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                  <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
                     <tr>
                       <th className="px-6 py-4">Name</th>
                       <th className="px-6 py-4">Email</th>
@@ -4908,35 +5378,43 @@ function App() {
                       <th className="px-6 py-4 text-right">Actions</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/60">
+                  <tbody className="divide-y divide-slate-100">
                     {managedUsers.length === 0 ? (
                       <tr>
                         <td
                           colSpan={5}
-                          className="px-6 py-8 text-center text-gray-500"
+                          className="px-6 py-8 text-center text-slate-500"
                         >
                           No user accounts found.
                         </td>
                       </tr>
                     ) : (
                       managedUsers.map((user) => (
-                        <tr key={user.id}>
-                          <td className="px-6 py-4 font-semibold text-white">
+                        <tr key={user.id} className="hover:bg-slate-50 transition">
+                          <td className="px-6 py-4 font-semibold text-slate-900">
                             {user.name}
                           </td>
-                          <td className="px-6 py-4 text-slate-300 text-sm">
+                          <td className="px-6 py-4 text-slate-600 text-sm">
                             {user.email}
                           </td>
-                          <td className="px-6 py-4 text-slate-300 text-sm">
+                          <td className="px-6 py-4 text-slate-600 text-sm">
                             {user.role.name}
                           </td>
-                          <td className="px-6 py-4 text-slate-300 text-sm">
-                            {user.active ? "Active" : "Deactivated"}
+                          <td className="px-6 py-4 text-sm">
+                            <span
+                              className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold border ${
+                                user.active
+                                  ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                  : "bg-rose-50 text-rose-700 border-rose-200"
+                              }`}
+                            >
+                              {user.active ? "Active" : "Deactivated"}
+                            </span>
                           </td>
                           <td className="px-6 py-4 text-right">
                             <button
                               onClick={() => openEditUserForm(user)}
-                              className="font-medium text-teal-400 hover:text-teal-300"
+                              className="font-medium text-teal-700 hover:text-teal-700"
                             >
                               Edit
                             </button>
@@ -4950,110 +5428,48 @@ function App() {
             </section>
           )}
 
-          <section id="section-suppliers" className="mt-8 bg-slate-900/80 rounded-2xl shadow-xl border border-slate-700/60 overflow-hidden backdrop-blur-md">
-            <div className="p-6 border-b border-slate-800 bg-slate-950/40 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
-              <h2 className="text-xl font-bold text-white tracking-tight">Suppliers</h2>
-              <label>
-                <span className="sr-only">Search suppliers</span>
-                <input
-                  type="search"
-                  value={supplierSearch}
-                  onChange={(event) => setSupplierSearch(event.target.value)}
-                  placeholder="Search suppliers"
-                  className="w-full md:w-72 border border-slate-700 bg-slate-950/80 text-slate-100 rounded-lg px-3 py-2 text-sm focus:border-teal-400 focus:outline-none"
-                />
-              </label>
-            </div>
-            <div className="overflow-x-auto">
-              <table className="w-full text-left">
-                <thead className="bg-slate-950/70 text-slate-400 text-xs font-semibold uppercase tracking-wider border-b border-slate-800">
-                  <tr>
-                    <th className="px-6 py-4">Supplier</th>
-                    <th className="px-6 py-4">Contact</th>
-                    <th className="px-6 py-4">Batches</th>
-                    <th className="px-6 py-4 text-right">Actions</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-800/60">
-                  {filteredSuppliers.length === 0 ? (
-                    <tr>
-                      <td
-                        colSpan={4}
-                        className="px-6 py-8 text-center text-gray-500"
-                      >
-                        {suppliers.length === 0
-                          ? "No suppliers have been added yet."
-                          : "No suppliers match this search."}
-                      </td>
-                    </tr>
-                  ) : (
-                    filteredSuppliers.map((supplier) => (
-                      <tr key={supplier.id}>
-                        <td className="px-6 py-4 font-semibold text-white">
-                          {supplier.name}
-                        </td>
-                        <td className="px-6 py-4 text-slate-300 text-sm">
-                          {supplier.contactInfo || "-"}
-                        </td>
-                        <td className="px-6 py-4 text-slate-300 text-sm">
-                          {supplier._count?.batches ?? 0}
-                        </td>
-                        <td className="px-6 py-4 text-right">
-                          {canManageSuppliers && (
-                            <button
-                              onClick={() => openEditSupplierForm(supplier)}
-                              className="text-teal-400 hover:text-teal-300 font-medium"
-                            >
-                              Edit
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-              </table>
-            </div>
-          </section>
-
-          <section id="section-purchases" className="mt-8 bg-slate-900/80 rounded-2xl shadow-xl border border-slate-700/60 overflow-hidden backdrop-blur-md">
-            <div className="p-6 border-b border-slate-800 bg-slate-950/40">
-              <h2 className="text-xl font-bold text-white tracking-tight">
+          {showOnly("section-purchases") && (
+          <section id="section-purchases" className="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden ">
+            <div className="p-6 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <h2 className="text-xl font-bold text-slate-900 tracking-tight">
                 Purchase history
               </h2>
+              <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                {purchases.length}
+              </span>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto overflow-y-auto max-h-[360px]">
               <table className="w-full text-left">
-                <thead className="bg-slate-950/70 text-slate-400 text-xs font-semibold uppercase tracking-wider border-b border-slate-800">
+                <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wider border-b border-slate-200">
                   <tr>
                     <th className="px-6 py-4">Purchase</th>
                     <th className="px-6 py-4">Supplier</th>
                     <th className="px-6 py-4">Items</th>
                     <th className="px-6 py-4">Created</th>
                     <th className="px-6 py-4">Status</th>
-                    <th className="px-6 py-4 text-right">Actions</th>
+                    {canReceiveStock && <th className="px-6 py-4 text-right">Actions</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-slate-100">
                   {purchases.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={6}
-                        className="px-6 py-8 text-center text-gray-500"
+                        colSpan={canReceiveStock ? 6 : 5}
+                        className="px-6 py-8 text-center text-slate-500"
                       >
                         No purchases have been recorded yet.
                       </td>
                     </tr>
                   ) : (
                     purchases.map((purchase) => (
-                      <tr key={purchase.id}>
-                        <td className="px-6 py-4 font-semibold text-white">
+                      <tr key={purchase.id} className="hover:bg-slate-50 transition">
+                        <td className="px-6 py-4 font-semibold text-slate-900">
                           #{purchase.id}
                         </td>
-                        <td className="px-6 py-4 text-slate-300 text-sm">
+                        <td className="px-6 py-4 text-slate-600 text-sm">
                           {purchase.supplier.name}
                         </td>
-                        <td className="px-6 py-4 text-slate-300 text-sm">
+                        <td className="px-6 py-4 text-slate-600 text-sm">
                           {purchase.items
                             .map(
                               (item) =>
@@ -5061,22 +5477,24 @@ function App() {
                             )
                             .join(", ")}
                         </td>
-                        <td className="px-6 py-4 text-slate-300 text-sm">
+                        <td className="px-6 py-4 text-slate-600 text-sm">
                           {new Date(purchase.createdAt).toLocaleString()}
                         </td>
-                        <td className="px-6 py-4 text-slate-300 text-sm">
+                        <td className="px-6 py-4 text-slate-600 text-sm">
                           {purchase.status}
                         </td>
-                        <td className="px-6 py-4 text-right">
-                          {purchase.status === "DRAFT" && canReceiveStock && (
-                            <button
-                              onClick={() => void receivePurchase(purchase.id)}
-                              className="text-teal-400 hover:text-teal-300 font-medium"
-                            >
-                              Receive
-                            </button>
-                          )}
-                        </td>
+                        {canReceiveStock && (
+                          <td className="px-6 py-4 text-right">
+                            {purchase.status === "DRAFT" && (
+                              <button
+                                onClick={() => void receivePurchase(purchase.id)}
+                                className="text-teal-700 hover:text-teal-700 font-medium"
+                              >
+                                Receive
+                              </button>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}
@@ -5084,77 +5502,80 @@ function App() {
               </table>
             </div>
           </section>
+          )}
 
-          <section id="section-batches" className="mt-8 bg-slate-900/80 rounded-2xl shadow-xl border border-slate-700/60 overflow-hidden backdrop-blur-md">
-            <div className="p-6 border-b border-slate-800 bg-slate-950/40">
-              <h2 className="text-xl font-bold text-white tracking-tight">
+          {showOnly("section-batches") && (
+          <section id="section-batches" className="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden ">
+            <div className="p-6 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <h2 className="text-xl font-bold text-slate-900 tracking-tight">
                 Received batches
               </h2>
+              <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                {batches.length}
+              </span>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto overflow-y-auto max-h-[360px]">
               <table className="w-full text-left">
-                <thead className="bg-slate-950/70 text-slate-400 text-xs font-semibold uppercase tracking-wider border-b border-slate-800">
+                <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wider border-b border-slate-200">
                   <tr>
                     <th className="px-6 py-4">Batch</th>
                     <th className="px-6 py-4">Medicine</th>
                     <th className="px-6 py-4">Supplier</th>
                     <th className="px-6 py-4">Expiry</th>
                     <th className="px-6 py-4 text-right">Quantity</th>
-                    <th className="px-6 py-4 text-right">Actions</th>
+                    {canWriteStock && <th className="px-6 py-4 text-right">Actions</th>}
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-slate-100">
                   {batches.length === 0 ? (
                     <tr>
                       <td
-                        colSpan={6}
-                        className="px-6 py-8 text-center text-gray-500"
+                        colSpan={canWriteStock ? 6 : 5}
+                        className="px-6 py-8 text-center text-slate-500"
                       >
                         No batches have been received yet.
                       </td>
                     </tr>
                   ) : (
                     batches.map((batch) => (
-                      <tr key={batch.id}>
-                        <td className="px-6 py-4 font-semibold text-white">
+                      <tr key={batch.id} className="hover:bg-slate-50 transition">
+                        <td className="px-6 py-4 font-semibold text-slate-900">
                           {batch.batchNumber}
                         </td>
-                        <td className="px-6 py-4 text-slate-300 text-sm">
+                        <td className="px-6 py-4 text-slate-600 text-sm">
                           {batch.medicine.genericName}
                         </td>
-                        <td className="px-6 py-4 text-slate-300 text-sm">
+                        <td className="px-6 py-4 text-slate-600 text-sm">
                           {batch.supplier.name}
                         </td>
-                        <td className="px-6 py-4 text-slate-300 text-sm">
-                          <span className={isExpiryDatePast(batch.expiryDate) ? "text-red-700" : ""}>
+                        <td className="px-6 py-4 text-slate-600 text-sm">
+                          <span className={isExpiryDatePast(batch.expiryDate) ? "text-rose-600 font-semibold" : ""}>
                             {new Date(batch.expiryDate).toLocaleDateString()}
                             {isExpiryDatePast(batch.expiryDate) && " (expired)"}
                           </span>
                         </td>
-                        <td className="px-6 py-4 text-slate-300 text-sm text-right">
+                        <td className="px-6 py-4 text-slate-600 text-sm text-right tabular-nums">
                           {batch.quantity}
                         </td>
-                        <td className="px-6 py-4 text-right whitespace-nowrap">
-                          {canWriteStock && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => openStockForm(batch, "OUT")}
-                                disabled={isExpiryDatePast(batch.expiryDate)}
-                                className="mr-3 font-medium text-teal-400 hover:text-teal-300 disabled:cursor-not-allowed disabled:opacity-40"
-                              >
-                                Issue
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => openStockForm(batch, "ADJ")}
-                                className="text-slate-300 text-sm hover:text-gray-900 font-medium"
-                              >
-                                Adjust
-                              </button>
-                            </>
-                          )}
-                        </td>
+                        {canWriteStock && (
+                          <td className="px-6 py-4 text-right whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => openStockForm(batch, "OUT")}
+                              disabled={isExpiryDatePast(batch.expiryDate)}
+                              className="mr-3 font-medium text-teal-700 hover:text-teal-700 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              Issue
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => openStockForm(batch, "ADJ")}
+                              className="text-slate-600 text-sm hover:text-slate-900 font-medium"
+                            >
+                              Adjust
+                            </button>
+                          </td>
+                        )}
                       </tr>
                     ))
                   )}
@@ -5162,16 +5583,21 @@ function App() {
               </table>
             </div>
           </section>
+          )}
 
-          <section id="section-transactions" className="mt-8 bg-slate-900/80 rounded-2xl shadow-xl border border-slate-700/60 overflow-hidden backdrop-blur-md">
-            <div className="p-6 border-b border-slate-800 bg-slate-950/40">
-              <h2 className="text-xl font-bold text-white tracking-tight">
+          {showOnly("section-transactions") && (
+          <section id="section-transactions" className="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden ">
+            <div className="p-6 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <h2 className="text-xl font-bold text-slate-900 tracking-tight">
                 Stock transaction history
               </h2>
+              <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                {transactions.length}
+              </span>
             </div>
-            <div className="overflow-x-auto">
+            <div className="overflow-x-auto overflow-y-auto max-h-[360px]">
               <table className="w-full text-left">
-                <thead className="bg-slate-950/70 text-slate-400 text-xs font-semibold uppercase tracking-wider border-b border-slate-800">
+                <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wider border-b border-slate-200">
                   <tr>
                     <th className="px-6 py-4">Time</th>
                     <th className="px-6 py-4">Medicine</th>
@@ -5181,35 +5607,35 @@ function App() {
                     <th className="px-6 py-4">Recorded by</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y divide-slate-800/60">
+                <tbody className="divide-y divide-slate-100">
                   {transactions.length === 0 ? (
                     <tr>
                       <td
                         colSpan={6}
-                        className="px-6 py-8 text-center text-gray-500"
+                        className="px-6 py-8 text-center text-slate-500"
                       >
                         No stock movements have been recorded yet.
                       </td>
                     </tr>
                   ) : (
                     transactions.map((transaction) => (
-                      <tr key={transaction.id}>
-                        <td className="px-6 py-4 text-slate-300 text-sm">
+                      <tr key={transaction.id} className="hover:bg-slate-50 transition">
+                        <td className="px-6 py-4 text-slate-600 text-sm">
                           {new Date(transaction.timestamp).toLocaleString()}
                         </td>
-                        <td className="px-6 py-4 font-semibold text-white">
+                        <td className="px-6 py-4 font-semibold text-slate-900">
                           {transaction.batch.medicine.genericName}
                         </td>
-                        <td className="px-6 py-4 text-slate-300 text-sm">
+                        <td className="px-6 py-4 text-slate-600 text-sm">
                           {transaction.batch.batchNumber}
                         </td>
-                        <td className="px-6 py-4 text-slate-300 text-sm">
+                        <td className="px-6 py-4 text-slate-600 text-sm">
                           {transaction.type}
                         </td>
-                        <td className="px-6 py-4 text-slate-300 text-sm">
+                        <td className="px-6 py-4 text-slate-600 text-sm tabular-nums">
                           {transaction.quantity}
                         </td>
-                        <td className="px-6 py-4 text-slate-300 text-sm">
+                        <td className="px-6 py-4 text-slate-600 text-sm">
                           {transaction.user.name}
                         </td>
                       </tr>
@@ -5219,20 +5645,26 @@ function App() {
               </table>
             </div>
           </section>
+          )}
 
-          {canViewAudit && (
-            <section id="section-audit" className="mt-8 bg-slate-900/80 rounded-2xl shadow-xl border border-slate-700/60 overflow-hidden backdrop-blur-md">
-              <div className="p-6 border-b border-slate-800 bg-slate-950/40">
+          {canViewAudit && showOnly("section-audit") && (
+            <section id="section-audit" className="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden ">
+              <div className="p-6 border-b border-slate-200 bg-slate-50">
                 <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
                   <div>
-                    <h2 className="text-xl font-bold text-white tracking-tight">
-                      Audit log
-                    </h2>
-                    <p className="text-sm text-slate-400 mt-1">
+                    <div className="flex items-center gap-2.5">
+                      <h2 className="text-xl font-bold text-slate-900 tracking-tight">
+                        Audit log
+                      </h2>
+                      <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                        {auditLogs.length}
+                      </span>
+                    </div>
+                    <p className="text-sm text-slate-500 mt-1">
                       Recent operational changes recorded by the system.
                     </p>
                   </div>
-                  <div className="flex gap-2">
+                  <div className="flex flex-wrap gap-2">
                     <label>
                       <span className="sr-only">Search audit log</span>
                       <input
@@ -5243,13 +5675,13 @@ function App() {
                           if (event.key === "Enter") void refreshAuditLogs();
                         }}
                         placeholder="Search audit events"
-                        className="w-full rounded-lg border border-slate-700 bg-slate-950/80 text-slate-100 placeholder-slate-500 px-3 py-2 text-sm focus:border-teal-400 focus:outline-none md:w-64"
+                        className="w-full rounded-lg border border-slate-200 bg-white text-slate-800 placeholder-slate-500 px-3 py-2 text-sm focus:border-teal-400 focus:outline-none md:w-64"
                       />
                     </label>
                     <button
                       type="button"
                       onClick={() => void refreshAuditLogs()}
-                      className="rounded-xl bg-gradient-to-r from-teal-500 to-teal-600 px-3 py-2 text-sm font-semibold text-white hover:from-teal-400 hover:to-teal-500 shadow-md shadow-teal-500/20"
+                      className="rounded-xl bg-teal-700 px-3 py-2 text-sm font-semibold text-white hover:bg-teal-800 shadow-xs"
                     >
                       Search
                     </button>
@@ -5257,7 +5689,7 @@ function App() {
                       type="button"
                       onClick={exportAuditLogs}
                       disabled={auditLogs.length === 0}
-                      className="rounded-xl border border-slate-700/80 bg-slate-800/80 px-3 py-2 text-sm font-semibold text-slate-200 hover:border-slate-600 hover:bg-slate-700/80 hover:text-white disabled:cursor-not-allowed disabled:opacity-50"
+                      className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-50"
                     >
                       Export CSV
                     </button>
@@ -5268,7 +5700,7 @@ function App() {
                           setAuditSearch("");
                           void refreshAuditLogs("");
                         }}
-                        className="rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                        className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:border-slate-300 hover:bg-slate-100 hover:text-slate-900"
                       >
                         Clear
                       </button>
@@ -5278,7 +5710,7 @@ function App() {
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full text-left">
-                  <thead className="bg-gray-50 text-slate-300 text-xs font-semibold uppercase tracking-wider border-b border-slate-800">
+                  <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wider border-b border-slate-200">
                     <tr>
                       <th className="px-6 py-4">Time</th>
                       <th className="px-6 py-4">Action</th>
@@ -5287,33 +5719,33 @@ function App() {
                       <th className="px-6 py-4">Details</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/60">
+                  <tbody className="divide-y divide-slate-100">
                     {auditLogs.length === 0 ? (
                       <tr>
                         <td
                           colSpan={5}
-                          className="px-6 py-8 text-center text-gray-500"
+                          className="px-6 py-8 text-center text-slate-500"
                         >
                           No audit events have been recorded yet.
                         </td>
                       </tr>
                     ) : (
                       auditLogs.map((log) => (
-                        <tr key={log.id}>
-                          <td className="px-6 py-4 text-slate-300 text-sm">
+                        <tr key={log.id} className="hover:bg-slate-50 transition">
+                          <td className="px-6 py-4 text-slate-600 text-sm">
                             {new Date(log.createdAt).toLocaleString()}
                           </td>
-                          <td className="px-6 py-4 font-semibold text-white">
+                          <td className="px-6 py-4 font-semibold text-slate-900">
                             {log.action.replaceAll("_", " ")}
                           </td>
-                          <td className="px-6 py-4 text-slate-300 text-sm">
+                          <td className="px-6 py-4 text-slate-600 text-sm">
                             {log.entity}
                             {log.entityId === null ? "" : ` #${log.entityId}`}
                           </td>
-                          <td className="px-6 py-4 text-slate-300 text-sm">
+                          <td className="px-6 py-4 text-slate-600 text-sm">
                             {log.user.name} ({log.user.role.name})
                           </td>
-                          <td className="px-6 py-4 text-slate-300 text-sm max-w-sm truncate">
+                          <td className="px-6 py-4 text-slate-600 text-sm max-w-sm truncate">
                             {log.details ?? "-"}
                           </td>
                         </tr>
@@ -5324,8 +5756,11 @@ function App() {
               </div>
             </section>
           )}
+      </div>
+      )}
+          </div>
         </div>
-      </details>
+      </div>
     </div>
   );
 }

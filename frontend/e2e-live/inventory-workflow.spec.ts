@@ -1,14 +1,11 @@
 /// <reference types="node" />
 import { expect, test, type Page } from "@playwright/test";
 
-async function openManagementHistory(page: Page) {
-  const section = page
-    .locator("details.workspace-disclosure")
-    .filter({ hasText: "Management and history" });
-  if ((await section.getAttribute("open")) === null) {
-    await section.locator("summary").click();
-  }
-  await expect(section).toHaveAttribute("open", "");
+async function openWorkspaceSection(page: Page, label: RegExp) {
+  await page
+    .getByRole("navigation", { name: "Workspace navigation" })
+    .getByRole("button", { name: label })
+    .click();
 }
 
 test("creates medicine and supplier, receives a batch, and issues stock", async ({
@@ -52,7 +49,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
     .getByLabel("Temporary password")
     .fill(managedUserPassword);
   await page.getByRole("button", { name: "Create user" }).click();
-  await openManagementHistory(page);
+  await openWorkspaceSection(page, /User Management/);
   const userAccessSection = page
     .locator("section")
     .filter({ has: page.getByRole("heading", { name: "User access" }) });
@@ -65,7 +62,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
     .getByRole("combobox", { name: "Role" })
     .selectOption({ label: "Pharmacist" });
   await page.getByRole("button", { name: "Save changes" }).click();
-  await openManagementHistory(page);
+  await openWorkspaceSection(page, /User Management/);
   await expect(managedUserRow).toContainText("Pharmacist");
 
   await page.getByRole("button", { name: "Sign out" }).click();
@@ -111,7 +108,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   await page.getByRole("button", { name: "+ Supplier" }).click();
   await page.getByLabel("Supplier name").fill(supplierName);
   await page.getByRole("button", { name: "Save supplier" }).click();
-  await openManagementHistory(page);
+  await openWorkspaceSection(page, /Suppliers/);
   await expect(
     page.getByRole("cell", { name: supplierName, exact: true }),
   ).toBeVisible();
@@ -120,6 +117,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   await page.getByLabel("Generic name").fill(medicineName);
   await page.getByLabel("Brand name").fill(brandName);
   await page.getByRole("button", { name: "Save medicine" }).click();
+  await openWorkspaceSection(page, /Formulary Catalog/);
   await expect(
     page.getByRole("cell", { name: medicineName, exact: true }),
   ).toBeVisible();
@@ -136,6 +134,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   await page.getByLabel("Manufacturing date").fill(manufacturingDate);
   await page.getByLabel("Expiry date").fill(expiryDate);
   await page.getByRole("button", { name: "Receive stock" }).last().click();
+  await openWorkspaceSection(page, /Batches & Expiry/);
   const receivedBatchesSection = page
     .getByRole("heading", { name: "Received batches" })
     .locator("xpath=../..");
@@ -148,6 +147,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   await page.getByLabel("Reason or notes").fill(issueReason);
   await page.getByRole("button", { name: "Save movement" }).click();
 
+  await openWorkspaceSection(page, /Formulary Catalog/);
   const inventoryOverview = page.locator("#section-medicines");
   const medicineRow = inventoryOverview
     .getByRole("row")
@@ -155,7 +155,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   await expect(medicineRow).toContainText("3");
   await expect(medicineRow).toContainText("0");
 
-  await openManagementHistory(page);
+  await openWorkspaceSection(page, /Stock Movements/);
   const transactionHistorySection = page
     .getByRole("heading", { name: "Stock transaction history" })
     .locator("xpath=../..");
@@ -164,10 +164,12 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
     .filter({ hasText: batchNumber })
     .filter({ hasText: "OUT" });
   await expect(issuedTransaction).toContainText("2");
+  await openWorkspaceSection(page, /Audit Trail/);
   await expect(
     page.getByText(new RegExp(`"notes":"${issueReason}"`)),
   ).toBeVisible();
 
+  await openWorkspaceSection(page, /Batches & Expiry/);
   await batchRow.getByRole("button", { name: "Issue" }).click();
   await page.getByLabel("Quantity issued").fill("4");
   await page.getByLabel("Reason or notes").fill(`Over-issue check ${suffix}`);
@@ -195,13 +197,14 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   await page.getByLabel("Expiry date").fill(pastExpiryDate);
   await page.getByRole("button", { name: "Receive stock" }).last().click();
 
-  await openManagementHistory(page);
+  await openWorkspaceSection(page, /Batches & Expiry/);
   const expiredBatchRow = receivedBatchesSection
     .getByRole("row")
     .filter({ hasText: expiredBatchNumber });
   await expect(expiredBatchRow).toBeVisible();
   await expect(expiredBatchRow.getByRole("button", { name: "Issue" })).toBeDisabled();
   await expect(expiredBatchRow.getByRole("cell", { name: "5", exact: true })).toBeVisible();
+  await openWorkspaceSection(page, /Stock Movements/);
   await expect(
     transactionHistorySection.getByRole("row").filter({ hasText: expiredBatchNumber }).filter({ hasText: "OUT" }),
   ).toHaveCount(0);
@@ -232,7 +235,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   await page.getByLabel("Purchase notes").fill(purchaseNote);
   await page.getByRole("button", { name: "Create and receive" }).click();
 
-  await openManagementHistory(page);
+  await openWorkspaceSection(page, /Purchase Orders/);
   const purchaseHistorySection = page
     .getByRole("heading", { name: "Purchase history" })
     .locator("xpath=../..");
@@ -244,16 +247,19 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
     .locator("td")
     .first()
     .innerText()).replace("#", "");
+  await openWorkspaceSection(page, /Batches & Expiry/);
   const purchaseBatchRow = receivedBatchesSection
     .getByRole("row")
     .filter({ hasText: purchaseBatchNumber });
   await expect(purchaseBatchRow).toContainText("2");
+  await openWorkspaceSection(page, /Stock Movements/);
   const purchaseReceiptTransaction = transactionHistorySection
     .getByRole("row")
     .filter({ hasText: purchaseBatchNumber })
     .filter({ hasText: "IN" });
   await expect(purchaseReceiptTransaction).toContainText("2");
 
+  await openWorkspaceSection(page, /Alerts/);
   const alertMessage = `${alertMedicineName} is at or below its reorder level`;
   const lowStockAlert = page.getByText(alertMessage, { exact: true });
   await expect(lowStockAlert).toBeVisible();
@@ -263,6 +269,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   await expect(
     alertRow.getByRole("button", { name: "Acknowledge" }),
   ).toHaveCount(0);
+  await openWorkspaceSection(page, /Audit Trail/);
   const purchaseAuditRow = page
     .getByRole("row")
     .filter({ hasText: `Purchase #${purchaseId}` })
