@@ -30,6 +30,7 @@ These contracts describe the backend endpoints under `/api/v1`. All protected en
 | --- | --- | --- | --- | --- |
 | `GET /api/v1/categories` / `POST` / `PATCH /:id` | Read: any; Write: Admin, Pharmacist, Inventory Manager | `200` / `201` | `400`, `404`, `409 DUPLICATE_CATEGORY` | Writes and audit events are atomic |
 | `GET /api/v1/medicines` / `GET /:id` / `POST` / `PATCH /:id` | Read: any; Write: Admin, Pharmacist, Inventory Manager | `200` / `201` | `400`, `404`, `409 DUPLICATE_BARCODE` | Paginated search/barcode filter; writes + audit atomic |
+| `POST /api/v1/medicines/scan-lookup` | Any authenticated role | `200`, parsed GS1/QR fields + inventory match + optional openFDA/OpenAI reference (`OpenAPI_KEY`) | `400 VALIDATION_ERROR`, `500 SCAN_LOOKUP_FAILED` | Read-only identification; skips AI gracefully if `OpenAPI_KEY` unset |
 | `GET /api/v1/suppliers` | Any authenticated role | `200`, paginated `data` | `400 VALIDATION_ERROR`, `500 FETCH_SUPPLIERS_FAILED` | Read-only |
 | `POST /api/v1/suppliers` / `PATCH /:id` | Admin, Inventory Manager | `201` / `200` | `400 VALIDATION_ERROR`, `401 AUTHENTICATION_REQUIRED`, `404` | Supplier and audit event in one transaction |
 | `POST /api/v1/purchases` | Admin, Pharmacist, Inventory Manager | `201` | `400 VALIDATION_ERROR` | Purchase, items, and creation audit in one transaction |

@@ -59,3 +59,5 @@ services:
         value: noreply@pharmasense.tech
       - key: EMAIL_SENDER_NAME
         value: PharmaSense
+      - key: OpenAPI_KEY
+        sync: false
