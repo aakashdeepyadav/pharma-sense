@@ -2,7 +2,8 @@ import { Router, Request, Response } from 'express';
 import { Prisma } from '@prisma/client';
 import prisma from '../lib/prisma';
 import { buildPaginationMeta, sendApiError } from '../lib/api';
-import { medicineQuerySchema, medicineSchema, medicineUpdateSchema } from '../validation/schemas';
+import { lookupScannedMedicine } from '../lib/medicineLookup';
+import { medicineQuerySchema, medicineScanLookupSchema, medicineSchema, medicineUpdateSchema } from '../validation/schemas';
 import { AuthenticatedRequest, requireRoles } from '../auth';
 
 const router = Router();
@@ -54,6 +55,22 @@ router.get('/', async (req: Request, res: Response) => {
     });
   } catch (error) {
     sendApiError(res, 500, 'FETCH_MEDICINES_FAILED', 'Failed to fetch medicines');
+  }
+});
+
+// Identify scanned barcode or QR payload using local inventory, openFDA, and OpenAPI_KEY (OpenAI)
+router.post('/scan-lookup', async (req: Request, res: Response) => {
+  const parsedBody = medicineScanLookupSchema.safeParse(req.body ?? {});
+  if (!parsedBody.success) {
+    sendApiError(res, 400, 'VALIDATION_ERROR', 'Provide a scanned barcode or QR value', parsedBody.error.issues);
+    return;
+  }
+
+  try {
+    const result = await lookupScannedMedicine(parsedBody.data);
+    res.json({ success: true, data: result });
+  } catch {
+    sendApiError(res, 500, 'SCAN_LOOKUP_FAILED', 'Failed to inspect scanned barcode or QR code');
   }
 });
 

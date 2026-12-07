@@ -1441,4 +1441,112 @@ describe('PharmaSense API', () => {
       await prisma.user.deleteMany({ where: { id: { in: [admin.id, staff.id] } } });
     }
   });
+
+  it('POST /api/v1/medicines/scan-lookup matches inventory barcodes, parses QR/GS1 fields, and queries OpenAPI_KEY', async () => {
+    const staff = await createUserForRole('Staff');
+    const staffToken = createAccessToken({ id: staff.id, role: 'Staff' });
+    const previousFetch = globalThis.fetch;
+    const previousOpenApi = process.env.OpenAPI_KEY;
+    const category = await prisma.category.upsert({
+      where: { name: 'Scan Lookup Test Category' },
+      update: {},
+      create: { name: 'Scan Lookup Test Category' },
+    });
+    const barcode = `SCAN-TEST-${crypto.randomUUID().slice(0, 8)}`;
+    const medicine = await prisma.medicine.create({
+      data: {
+        genericName: 'Amoxicillin',
+        brandName: 'Amoxil',
+        manufacturer: 'GSK',
+        dosageForm: '500 mg capsule',
+        barcode,
+        unit: 'capsule',
+        reorderLevel: 20,
+        categoryId: category.id,
+      },
+    });
+
+    try {
+      process.env.OpenAPI_KEY = 'sk-test-scan-lookup-key';
+      let capturedOpenAiAuth = '';
+      globalThis.fetch = async (url, init) => {
+        const target = typeof url === 'string' ? url : url.toString();
+        if (target.startsWith('https://api.openai.com/')) {
+          const headers = (init?.headers ?? {}) as Record<string, string>;
+          capturedOpenAiAuth = headers.Authorization ?? '';
+          return new Response(
+            JSON.stringify({
+              choices: [
+                {
+                  message: {
+                    content: JSON.stringify({
+                      identified: true,
+                      confidence: 'high',
+                      genericName: 'Amoxicillin',
+                      brandName: 'Amoxil',
+                      manufacturer: 'GSK',
+                      dosageForm: '500 mg capsule',
+                      unit: 'capsule',
+                      suggestedCategory: 'Scan Lookup Test Category',
+                      therapeuticClass: 'Penicillin antibiotic',
+                      activeIngredients: ['Amoxicillin 500 mg'],
+                      indications: ['Bacterial respiratory and ear infections'],
+                      usageNotes: 'Complete the full prescribed course.',
+                      warnings: ['Check for penicillin allergy before dispensing.'],
+                      storageConditions: 'Store below 25°C in a dry place.',
+                      identificationBasis: `Matched local catalog medicine barcode ${barcode}.`,
+                      disclaimer: 'Reference information for inventory support only; verify physical packaging label before dispensing.',
+                    }),
+                  },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } },
+          );
+        }
+        return previousFetch(url, init);
+      };
+
+      const invalidResponse = await previousFetch(`${baseUrl}/api/v1/medicines/scan-lookup`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${staffToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ code: '   ' }),
+      });
+      assert.equal(invalidResponse.status, 400);
+
+      const lookupResponse = await previousFetch(`${baseUrl}/api/v1/medicines/scan-lookup`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${staffToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ code: barcode }),
+      });
+      assert.equal(lookupResponse.status, 200);
+      const lookupPayload = (await lookupResponse.json()) as {
+        success: boolean;
+        data: {
+          inventoryMatch: { id: number; genericName: string } | null;
+          aiLookup: { status: string; details: { therapeuticClass: string } | null };
+        };
+      };
+      assert.equal(lookupPayload.success, true);
+      assert.equal(lookupPayload.data.inventoryMatch?.id, medicine.id);
+      assert.equal(lookupPayload.data.inventoryMatch?.genericName, 'Amoxicillin');
+      assert.equal(lookupPayload.data.aiLookup.status, 'ok');
+      assert.equal(lookupPayload.data.aiLookup.details?.therapeuticClass, 'Penicillin antibiotic');
+      assert.equal(capturedOpenAiAuth, 'Bearer sk-test-scan-lookup-key');
+    } finally {
+      globalThis.fetch = previousFetch;
+      if (previousOpenApi === undefined) delete process.env.OpenAPI_KEY;
+      else process.env.OpenAPI_KEY = previousOpenApi;
+      await prisma.medicine.delete({ where: { id: medicine.id } });
+      await prisma.category.deleteMany({ where: { id: category.id } });
+      await prisma.auditLog.deleteMany({ where: { userId: staff.id } });
+      await prisma.user.delete({ where: { id: staff.id } });
+    }
+  });
 });
