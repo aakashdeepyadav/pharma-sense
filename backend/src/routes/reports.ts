@@ -12,6 +12,36 @@ import { sendApiError } from '../lib/api';
 
 const router = Router();
 
+const RESEARCH_ARTIFACT_DIRS = [
+  'ml-artifacts',
+  '../research/results',
+  'research/results',
+];
+
+async function loadResearchJson(filename: string, includeModuleRelative = true): Promise<unknown> {
+  const fs = await import('node:fs/promises');
+  const path = await import('node:path');
+  const candidateDirs = [
+    ...RESEARCH_ARTIFACT_DIRS.map((dir) => path.resolve(process.cwd(), dir)),
+    ...(includeModuleRelative ? [path.resolve(__dirname, '../../../research/results')] : []),
+  ];
+
+  for (const dir of candidateDirs) {
+    try {
+      const raw = await fs.readFile(path.join(dir, filename), 'utf8');
+      return JSON.parse(raw);
+    } catch {
+      // try next candidate directory
+    }
+  }
+  return null;
+}
+
+const FORECAST_LIMITATIONS = [
+  'Read-only advisory estimate computed from completed OUT stock transactions; never triggers procurement automatically.',
+  'Observed stock issues do not capture stockout-censored unmet demand.',
+] as const;
+
 router.get('/admin-statistics', requireRoles('Admin'), async (_req: AuthenticatedRequest, res: Response) => {
   try {
     const since = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
@@ -319,6 +349,10 @@ router.get('/forecast-risk', async (_req: AuthenticatedRequest, res: Response) =
         from: from.toISOString(),
         to: to.toISOString(),
         windowDays: 7,
+        advisoryOnly: true,
+        experimental: true,
+        productionReady: false,
+        limitations: [...FORECAST_LIMITATIONS],
       },
     });
   } catch {
@@ -377,6 +411,11 @@ router.get('/forecast-baseline', async (req: AuthenticatedRequest, res: Response
         medicineId: result.data.medicineId,
         medicineName: medicine.genericName,
         model: 'moving_average',
+        dataSource: 'operational_stock_out_transactions',
+        advisoryOnly: true,
+        experimental: true,
+        productionReady: false,
+        limitations: [...FORECAST_LIMITATIONS],
         window: result.data.window,
         horizon: result.data.horizon,
         forecast,
@@ -394,46 +433,49 @@ router.get('/forecast-baseline', async (req: AuthenticatedRequest, res: Response
 
 router.get('/forecast-ml', async (_req: AuthenticatedRequest, res: Response) => {
   try {
-    const fs = await import('node:fs/promises');
-    const path = await import('node:path');
-    const candidateDirs = [
-      path.resolve(process.cwd(), 'ml-artifacts'),
-      path.resolve(process.cwd(), '../research/results'),
-      path.resolve(process.cwd(), 'research/results'),
-      path.resolve(__dirname, '../../../research/results'),
-    ];
-
-    let metrics: unknown = null;
-    let replenishmentExample: unknown = null;
-
-    for (const dir of candidateDirs) {
-      const metricsFile = path.join(dir, 'lightgbm_forecast_metrics.json');
-      const exampleFile = path.join(dir, 'lightgbm_replenishment_example.json');
-      try {
-        const raw = await fs.readFile(metricsFile, 'utf8');
-        metrics = JSON.parse(raw);
-        try {
-          const rawExample = await fs.readFile(exampleFile, 'utf8');
-          replenishmentExample = JSON.parse(rawExample);
-        } catch {
-          replenishmentExample = null;
-        }
-        break;
-      } catch {
-        // try next candidate directory
-      }
-    }
+    const [metrics, replenishmentExample] = await Promise.all([
+      loadResearchJson('lightgbm_forecast_metrics.json'),
+      loadResearchJson('lightgbm_replenishment_example.json'),
+    ]);
 
     res.json({
       success: true,
       data: {
         available: metrics !== null,
+        advisoryOnly: true,
+        experimental: true,
+        productionReady: false,
         metrics,
         replenishmentExample,
       },
     });
   } catch {
     sendApiError(res, 500, 'GET_FORECAST_ML_FAILED', 'Failed to retrieve ML forecast insights');
+  }
+});
+
+router.get('/forecast-readiness', async (_req: AuthenticatedRequest, res: Response) => {
+  try {
+    const [readinessReport, syntheticQualityReport, syntheticBaselineEvaluation] = await Promise.all([
+      loadResearchJson('data_readiness_report.json'),
+      loadResearchJson('synthetic_data_quality.json'),
+      loadResearchJson('synthetic_baseline_evaluation.json'),
+    ]);
+
+    res.json({
+      success: true,
+      data: {
+        available: readinessReport !== null || syntheticQualityReport !== null || syntheticBaselineEvaluation !== null,
+        advisoryOnly: true,
+        experimental: true,
+        productionReady: false,
+        readinessReport,
+        syntheticQualityReport,
+        syntheticBaselineEvaluation,
+      },
+    });
+  } catch {
+    sendApiError(res, 500, 'GET_FORECAST_READINESS_FAILED', 'Failed to retrieve forecast readiness artifacts');
   }
 });
 
@@ -537,6 +579,15 @@ router.get('/forecast-ml/predictions', async (req: AuthenticatedRequest, res: Re
         trainingDataSource: model.training_data_source,
         trainedAt: model.trained_at,
         inferenceDataSource: 'recent_stock_out_transactions',
+        advisoryOnly: true,
+        experimental: true,
+        productionReady: false,
+        limitations: [
+          model.training_data_source === 'synthetic'
+            ? 'Trained on synthetic demand; demonstration inference only and not production-calibrated.'
+            : 'Trained on research operational demand without stockout-censoring labels; advisory only until governance sign-off.',
+          'Requires at least 30 full UTC calendar days with active OUT demand before issuing an estimate.',
+        ],
         forecasts,
       },
     });

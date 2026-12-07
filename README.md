@@ -254,7 +254,7 @@ render.yaml              Render API and database Blueprint
 - [Security review](docs/SECURITY_REVIEW.md) and [risk register](docs/SECURITY_RISK_REGISTER.md)
 - [Release, recovery, and rollback checklist](docs/RELEASE_CHECKLIST.md)
 - [Production sign-off](docs/PRODUCTION_SIGNOFF.md)
-- [Forecasting plan](docs/ML_FORECASTING_PLAN.md), [data contract](research/data/DATA_CONTRACT.md), and [governance workflow](docs/ML_GOVERNANCE_WORKFLOW.md)
+- [Forecasting plan](docs/ML_FORECASTING_PLAN.md), [data contract](research/data/DATA_CONTRACT.md), [governance workflow](docs/ML_GOVERNANCE_WORKFLOW.md), [dataset quality report](docs/FORECAST_DATASET_QUALITY_REPORT.md), [limitations and bias report](docs/FORECAST_LIMITATIONS_AND_BIAS.md), and [forecast API contract proposal](docs/FORECAST_API_CONTRACT_PROPOSAL.md)
 - [Frontend accessibility validation](docs/FRONTEND_UX_VALIDATION.md)
 
 ## Contribution workflow

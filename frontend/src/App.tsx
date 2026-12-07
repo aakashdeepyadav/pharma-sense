@@ -4273,7 +4273,9 @@ function App() {
                 <div>
                   <h3 className="font-bold text-white">Research model evaluation</h3>
                   <p className="mt-1 text-sm text-slate-400">
-                    Synthetic research data only. These metrics are not production forecasts.
+                    {forecastMl?.metrics?.data_source === "operational"
+                      ? "Experimental operational research evaluation only. Not approved for production use."
+                      : "Synthetic research data only. These metrics are not production forecasts."}
                   </p>
                 </div>
                 {forecastMl?.available && (
@@ -4319,7 +4321,11 @@ function App() {
                       <span className="text-emerald-400">⚡</span>
                       Research Model Error Gain: <strong>{improvement}% lower error</strong> vs naive baseline
                     </span>
-                    <span className="text-slate-400 hidden sm:inline">Calibrated on synthetic series</span>
+                    <span className="text-slate-400 hidden sm:inline">
+                      {forecastMl.metrics.data_source === "operational"
+                        ? "Experimental evaluation (governance sign-off required)"
+                        : "Calibrated on synthetic series"}
+                    </span>
                   </div>
                 </div>
               );})()}
