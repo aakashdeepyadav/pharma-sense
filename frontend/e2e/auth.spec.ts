@@ -1030,3 +1030,119 @@ test("clears stale sessions on 401 responses and expired JWTs", async ({
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in to dashboard" })).toBeVisible();
 });
+
+test("provides mobile bottom app bar and slide-over menu with zero horizontal overflow", async ({
+  page,
+}) => {
+  await mockDashboardApi(page, "Admin");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+
+  const mobileBar = page.getByRole("navigation", {
+    name: "Mobile quick navigation",
+  });
+  await expect(mobileBar).toBeVisible();
+
+  await mobileBar.getByRole("button", { name: /Alerts/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "Inventory alerts" }),
+  ).toBeVisible();
+
+  await mobileBar.getByRole("button", { name: "Menu" }).click();
+  const drawer = page.getByRole("dialog", { name: "Mobile workspace menu" });
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole("button", { name: /User Management/ }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "User access" }),
+  ).toBeVisible();
+
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const hasHorizontalOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+  }
+});
+
+test("hides Load demo data action from Staff", async ({ page }) => {
+  await mockDashboardApi(page, "Staff");
+  await signIn(page);
+  await expect(page.getByRole("button", { name: "Load demo data" })).toHaveCount(0);
+});
+
+test("allows Admin to load demo workspace and shows one-time RBAC credentials", async ({
+  page,
+}) => {
+  await mockDashboardApi(page, "Admin");
+  await page.route("**/api/v1/admin/seed-demo", async (route) => {
+    const requestBody = route.request().postDataJSON() as {
+      confirm: boolean;
+      includeRoleAccounts: boolean;
+    };
+    expect(requestBody.confirm).toBe(true);
+    expect(requestBody.includeRoleAccounts).toBe(true);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        success: true,
+        data: {
+          categoriesSeeded: 7,
+          suppliersSeeded: 5,
+          medicinesSeeded: 26,
+          batchesSeeded: 50,
+          transactionsCreated: 630,
+          alertsActive: 9,
+          demoAccounts: [
+            {
+              name: "Demo Pharmacist",
+              email: "pharmacist.demo@pharmasense.local",
+              role: "Pharmacist",
+              temporaryPassword: "DemoPass!1234567",
+              status: "created",
+            },
+            {
+              name: "Demo Inventory Manager",
+              email: "manager.demo@pharmasense.local",
+              role: "Inventory Manager",
+              temporaryPassword: "DemoPass!2345678",
+              status: "created",
+            },
+            {
+              name: "Demo Staff",
+              email: "staff.demo@pharmasense.local",
+              role: "Staff",
+              temporaryPassword: "DemoPass!3456789",
+              status: "created",
+            },
+            {
+              name: "Demo Management",
+              email: "management.demo@pharmasense.local",
+              role: "Management",
+              temporaryPassword: "DemoPass!4567890",
+              status: "created",
+            },
+          ],
+        },
+      }),
+    });
+  });
+
+  await signIn(page);
+  await page.getByRole("button", { name: "Load demo data" }).first().click();
+
+  const dialog = page.getByRole("dialog", { name: "Load demo workspace" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Seed demo data" }).click();
+
+  await expect(
+    dialog.getByText(
+      "Demo workspace loaded: 26 medicines, 50 batches, 630 new movements, 9 alerts.",
+    ),
+  ).toBeVisible();
+  await expect(dialog.getByText("pharmacist.demo@pharmasense.local")).toBeVisible();
+  await expect(dialog.getByText("DemoPass!1234567")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Copy credentials" })).toBeVisible();
+});

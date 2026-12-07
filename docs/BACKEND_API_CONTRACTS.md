@@ -22,6 +22,7 @@ These contracts describe the backend endpoints under `/api/v1`. All protected en
 | `POST /api/v1/users/:id/reset-password` | Admin | `200`, user + `meta.emailDelivery` | `400`, `404` | Resets hash, increments `sessionVersion`, emails temp password & reset link |
 | `POST /api/v1/users/:id/send-reset-link` | Admin | `200`, `{ email }` + `meta.emailDelivery` | `404`, `409`, `502`, `503 EMAIL_NOT_CONFIGURED` | Emails 24h single-use reset link and logs `USER_PASSWORD_RESET_LINK_SENT` |
 | `POST /api/v1/users/:id/reset-mfa` | Admin (password confirmation) | `200`, updated user | `400`, `401`, `404`, `409` | Clears MFA fields, increments `sessionVersion`, logs `USER_MFA_RESET` |
+| `POST /api/v1/admin/seed-demo` | Admin (disabled when `DISABLE_DEMO_SEED=true`) | `200`, demo inventory counts + one-time RBAC demo credentials | `400 VALIDATION_ERROR`, `403 DEMO_SEED_DISABLED` | Idempotently seeds catalog, batches, 45d stock history, alerts, optional RBAC demo accounts, and logs `DEMO_DATA_SEEDED` |
 
 ## Inventory, Operations, Alerts & Intelligence
 

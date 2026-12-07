@@ -9,6 +9,8 @@
     "test": "npm --prefix backend test && npm --prefix frontend run test:e2e",
     "seed": "npm --prefix backend run seed",
     "ml:readiness": "npm --prefix backend run research:readiness",
-    "ml:train": "npm --prefix backend run research:ml:operational"
+    "ml:train": "npm --prefix backend run research:ml:operational",
+    "server:wake": "node scripts/keep-awake.mjs --once",
+    "server:keep-awake": "node scripts/keep-awake.mjs"
   }
 }

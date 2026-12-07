@@ -240,7 +240,12 @@ Render generates `JWT_SECRET` and `MFA_ENCRYPTION_KEY` from the Blueprint. Keep 
 
 ### Free résumé preview
 
-The frontend may use Vercel Hobby for a personal, non-commercial demo. A Render Free API sleeps after inactivity and takes longer to serve the first request after it wakes. Render Free PostgreSQL expires after 30 days, so use an external database such as Neon if you want a free database for a disposable demo. Monitor provider quotas and keep a separate export of any data you want to retain. Vercel Hobby terms may not fit commercial use.
+The frontend may use Vercel Hobby for a personal, non-commercial demo. A Render Free API sleeps after inactivity and takes longer to serve the first request after it wakes. Render Free PostgreSQL expires after 30 days, so use an external database such as Neon or Supabase if you want a free database for a disposable demo.
+
+To wake or keep a Render Free API warm before and during a demo:
+- **Lightweight health endpoints:** `/health/live` (process liveness without hitting the database) and `/health` (full DB connectivity check) are both exempt from API rate limiting.
+- **One-shot wake or local keep-awake script (`scripts/keep-awake.mjs`):** run `npm run server:wake` from the repository root to wake the API once before a demo, or `npm run server:keep-awake` to ping every 10 minutes (`--live` targets `/health/live`, `--interval <minutes>` customizes cadence, `--url <url>` overrides the target).
+- **Scheduled cloud ping:** `.github/workflows/keep-awake.yml` runs every 10 minutes (and manually via `workflow_dispatch`) against `PHARMASENSE_HEALTH_URL` or `https://pharmasense-api-mtei.onrender.com/health/live`.
 
 ## Security and data boundaries
 

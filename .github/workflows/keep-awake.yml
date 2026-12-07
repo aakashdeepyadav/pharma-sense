@@ -1,0 +1,23 @@
+name: Keep Render API Awake
+
+on:
+  schedule:
+    # Render Free tier sleeps after 15 minutes of inactivity.
+    # Note: GitHub Actions cron can experience occasional queue delays; for strict
+    # uptime during demos, also run `npm run server:keep-awake` or a dedicated ping monitor.
+    - cron: '*/10 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping-health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Wake or ping PharmaSense API health endpoint
+        env:
+          HEALTH_URL: ${{ vars.PHARMASENSE_HEALTH_URL || 'https://pharmasense-api-mtei.onrender.com/health/live' }}
+        run: |
+          curl --fail --silent --show-error --retry 4 --retry-delay 10 --max-time 30 "$HEALTH_URL"
+          echo ""

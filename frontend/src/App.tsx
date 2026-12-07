@@ -1186,6 +1186,28 @@ function App() {
     email: "",
   });
   const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [reloadCounter, setReloadCounter] = useState(0);
+  const [demoSeedOpen, setDemoSeedOpen] = useState(false);
+  const [demoSeedIncludeRoles, setDemoSeedIncludeRoles] = useState(true);
+  const [seedingDemo, setSeedingDemo] = useState(false);
+  const [demoSeedError, setDemoSeedError] = useState("");
+  const [demoCredentialsCopied, setDemoCredentialsCopied] = useState(false);
+  const [demoSeedResult, setDemoSeedResult] = useState<{
+    categoriesSeeded: number;
+    suppliersSeeded: number;
+    medicinesSeeded: number;
+    batchesSeeded: number;
+    transactionsCreated: number;
+    alertsActive: number;
+    demoAccounts: Array<{
+      name: string;
+      email: string;
+      role: string;
+      temporaryPassword: string | null;
+      status: "created" | "already_exists";
+    }>;
+  } | null>(null);
   const [activeNavTab, setActiveNavTab] = useState<string>("all");
   const topCatalogSearchRef = useRef<HTMLInputElement>(null);
   const sidebarNavRef = useRef<HTMLElement>(null);
@@ -1222,6 +1244,7 @@ function App() {
 
   const navigateToSection = (sectionId: string) => {
     setActiveNavTab(sectionId);
+    setMobileDrawerOpen(false);
     window.scrollTo({ top: 0, behavior: "auto" });
   };
   const [batchFormOpen, setBatchFormOpen] = useState(false);
@@ -1442,7 +1465,46 @@ function App() {
     };
 
     void loadInventory();
-  }, [session]);
+  }, [session, reloadCounter]);
+
+  const handleDemoSeed = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!session || session.user.role !== "Admin" || seedingDemo) return;
+    setSeedingDemo(true);
+    setDemoSeedError("");
+    setDemoCredentialsCopied(false);
+    try {
+      const response = await apiFetch("/api/v1/admin/seed-demo", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({
+          confirm: true,
+          includeRoleAccounts: demoSeedIncludeRoles,
+        }),
+      });
+      const result = (await response.json()) as {
+        success?: boolean;
+        data?: NonNullable<typeof demoSeedResult>;
+        error?: string | ApiErrorPayload;
+      };
+      if (!response.ok || !result.success || !result.data) {
+        throw new Error(extractErrorMessage(result, "Unable to load demo data."));
+      }
+      setDemoSeedResult(result.data);
+      setReloadCounter((count) => count + 1);
+    } catch (requestError) {
+      setDemoSeedError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to load demo data.",
+      );
+    } finally {
+      setSeedingDemo(false);
+    }
+  };
 
   const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -1831,6 +1893,24 @@ function App() {
     });
     setFormError("");
     setUserFormOpen(true);
+    if (managedRoles.length === 0 && session?.user.role === "Admin") {
+      void fetchUserAdministration(session.token)
+        .then((administration) => {
+          setManagedUsers(administration.users);
+          setManagedRoles(administration.roles);
+          setUserForm((previous) => ({
+            ...previous,
+            roleId: previous.roleId || (administration.roles[0] ? String(administration.roles[0].id) : ""),
+          }));
+        })
+        .catch((requestError) => {
+          setFormError(
+            requestError instanceof Error
+              ? requestError.message
+              : "Unable to load user roles.",
+          );
+        });
+    }
   };
 
   const openEditUserForm = (user: ManagedUser) => {
@@ -3182,7 +3262,12 @@ function App() {
                   </div>
                 </div>
               </div>
-              <div className="lg:hidden flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 pl-1.5 pr-2.5 py-1 shrink-0 max-w-[48%]">
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(true)}
+                aria-label="Open mobile menu"
+                className="lg:hidden !min-h-0 flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 !pl-1.5 !pr-2.5 !py-1 shrink-0 max-w-[52%] hover:bg-slate-100"
+              >
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white border border-slate-200 text-[10px] font-semibold text-slate-700">
                   {session.user.name
                     .split(" ")
@@ -3191,7 +3276,7 @@ function App() {
                     .slice(0, 2)
                     .toUpperCase()}
                 </span>
-                <div className="min-w-0 leading-tight">
+                <div className="min-w-0 leading-tight text-left">
                   <p className="text-[11px] font-semibold text-slate-800 truncate">
                     {session.user.name}
                   </p>
@@ -3199,7 +3284,7 @@ function App() {
                     {session.user.role}
                   </p>
                 </div>
-              </div>
+              </button>
             </div>
 
             <nav ref={sidebarNavRef} aria-label="Workspace navigation" className="telemetry-sidebar-nav">
@@ -3340,7 +3425,7 @@ function App() {
             <button
               onClick={() => setAccountSettingsOpen((isOpen) => !isOpen)}
               aria-expanded={accountSettingsOpen}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition hover:bg-slate-50 hover:text-slate-900"
+              className="hidden sm:inline-flex rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition hover:bg-slate-50 hover:text-slate-900"
             >
               Account settings
             </button>
@@ -3354,15 +3439,22 @@ function App() {
                 });
                 setPasswordChangeOpen(true);
               }}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition hover:bg-slate-50 hover:text-slate-900"
+              className="hidden sm:inline-flex rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition hover:bg-slate-50 hover:text-slate-900"
             >
               Change password
             </button>
             <button
               onClick={() => void handleLogout()}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition hover:bg-slate-50 hover:text-slate-900"
+              className="hidden sm:inline-flex rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition hover:bg-slate-50 hover:text-slate-900"
             >
               Sign out
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileDrawerOpen(true)}
+              className="sm:hidden inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap hover:bg-slate-50"
+            >
+              Menu
             </button>
           </div>
         </div>
@@ -3441,7 +3533,7 @@ function App() {
         )}
       </header>
 
-          <div className="dashboard-container p-4 sm:p-5 lg:p-6">
+          <div className="dashboard-container p-4 pb-24 sm:p-5 sm:pb-24 lg:p-6">
         {(canWriteMedicines || canReceiveStock || canManageSuppliers || canManageUsers) && (
           <div className="mb-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap min-w-0">
@@ -3495,11 +3587,23 @@ function App() {
               {canManageUsers && (
                 <button
                   onClick={openCreateUserForm}
-                  disabled={managedRoles.length === 0}
                   aria-label="Add a new user"
                   className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   Add user
+                </button>
+              )}
+              {canManageUsers && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDemoSeedError("");
+                    setDemoCredentialsCopied(false);
+                    setDemoSeedOpen(true);
+                  }}
+                  className="shrink-0 whitespace-nowrap rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 transition hover:bg-teal-100"
+                >
+                  Load demo data
                 </button>
               )}
             </div>
@@ -6405,13 +6509,25 @@ function App() {
                     Manage account details and assigned roles.
                   </p>
                 </div>
-                <button
-                  onClick={openCreateUserForm}
-                  disabled={managedRoles.length === 0}
-                  className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 shadow-xs disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  Add user
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDemoSeedError("");
+                      setDemoCredentialsCopied(false);
+                      setDemoSeedOpen(true);
+                    }}
+                    className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-2 text-sm font-semibold text-teal-800 hover:bg-teal-100"
+                  >
+                    Load demo data
+                  </button>
+                  <button
+                    onClick={openCreateUserForm}
+                    className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 shadow-xs disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Add user
+                  </button>
+                </div>
               </div>
               {userActionNotice && (
                 <div
@@ -6908,6 +7024,327 @@ function App() {
           </div>
         </div>
       </div>
+
+      {demoSeedOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !seedingDemo) {
+              setDemoSeedOpen(false);
+            }
+          }}
+        >
+          <form
+            onSubmit={handleDemoSeed}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !seedingDemo) {
+                event.preventDefault();
+                setDemoSeedOpen(false);
+              }
+            }}
+            aria-labelledby="demo-seed-title"
+            aria-modal="true"
+            role="dialog"
+            className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
+          >
+            <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-4">
+              <div>
+                <h2 id="demo-seed-title" className="text-xl font-bold text-slate-900">
+                  Load demo workspace
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Populate sample inventory, 45-day LightGBM demand history, alerts, and RBAC accounts for demonstrations.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={seedingDemo}
+                onClick={() => setDemoSeedOpen(false)}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+              >
+                Close
+              </button>
+            </div>
+
+            {demoSeedError && (
+              <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+                {demoSeedError}
+              </p>
+            )}
+
+            <div className="space-y-4">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 space-y-1.5">
+                <p className="font-semibold text-slate-800">What this seeds (idempotent — safe to re-run):</p>
+                <p>• 7 therapeutic categories, 5 demo suppliers, 26 medicines, and ~50 batches</p>
+                <p>• 45 days of stock OUT demand history to activate Demand Forecast, LightGBM ML, and Replenishment Queue</p>
+                <p>• Low-stock, out-of-stock, and expiring-soon alerts without modifying your Admin account</p>
+              </div>
+
+              <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={demoSeedIncludeRoles}
+                  onChange={(event) => setDemoSeedIncludeRoles(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-teal-600"
+                />
+                <span>
+                  <span className="font-semibold text-slate-900">
+                    Create demo RBAC role accounts (Pharmacist, Inventory Manager, Staff, Management)
+                  </span>
+                  <span className="mt-1 block text-xs text-slate-500">
+                    Generates unique 16-character passwords shown once below so you can demonstrate every role live.
+                  </span>
+                </span>
+              </label>
+
+              {demoSeedResult && (
+                <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-emerald-900">
+                      Demo workspace loaded: {demoSeedResult.medicinesSeeded} medicines, {demoSeedResult.batchesSeeded} batches, {demoSeedResult.transactionsCreated} new movements, {demoSeedResult.alertsActive} alerts.
+                    </p>
+                    {demoSeedResult.demoAccounts.some((account) => account.temporaryPassword) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const lines = demoSeedResult.demoAccounts
+                            .map((account) =>
+                              `${account.role}: ${account.email} | ${account.temporaryPassword ?? "(already existed — reset in User Management if needed)"}`,
+                            )
+                            .join("\n");
+                          void navigator.clipboard?.writeText(lines);
+                          setDemoCredentialsCopied(true);
+                        }}
+                        className="rounded-lg border border-emerald-300 bg-white px-3 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                      >
+                        {demoCredentialsCopied ? "Copied" : "Copy credentials"}
+                      </button>
+                    )}
+                  </div>
+
+                  {demoSeedResult.demoAccounts.length > 0 && (
+                    <div className="overflow-x-auto rounded-lg border border-emerald-200 bg-white">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
+                          <tr>
+                            <th className="px-3 py-2">Role</th>
+                            <th className="px-3 py-2">Email</th>
+                            <th className="px-3 py-2">Password (shown once)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {demoSeedResult.demoAccounts.map((account) => (
+                            <tr key={account.email}>
+                              <td className="px-3 py-2 font-semibold text-slate-800">{account.role}</td>
+                              <td className="px-3 py-2 font-mono text-slate-700">{account.email}</td>
+                              <td className="px-3 py-2 font-mono text-teal-800">
+                                {account.temporaryPassword ?? "Already exists (unchanged)"}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="mt-6 flex justify-end gap-3 border-t border-slate-200 pt-4">
+              <button
+                type="button"
+                disabled={seedingDemo}
+                onClick={() => setDemoSeedOpen(false)}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                {demoSeedResult ? "Done" : "Cancel"}
+              </button>
+              <button
+                type="submit"
+                disabled={seedingDemo}
+                className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {seedingDemo ? "Seeding demo data..." : demoSeedResult ? "Re-run demo seed" : "Seed demo data"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      <nav aria-label="Mobile quick navigation" className="mobile-bottom-nav lg:hidden">
+        <button
+          type="button"
+          onClick={() => navigateToSection("all")}
+          className={`mobile-bottom-tab ${activeNavTab === "all" ? "active" : ""}`}
+        >
+          <NavIcon id="all" />
+          <span>Overview</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigateToSection("section-alerts")}
+          className={`mobile-bottom-tab ${activeNavTab === "section-alerts" ? "active" : ""}`}
+        >
+          <span className="relative inline-flex">
+            <NavIcon id="section-alerts" />
+            {alerts.length > 0 && (
+              <span className="absolute -right-2 -top-1 rounded-full bg-rose-600 px-1 text-[9px] font-bold leading-tight text-white">
+                {alerts.length > 99 ? "99+" : alerts.length}
+              </span>
+            )}
+          </span>
+          <span>Alerts</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setBarcodeScannerOpen(true)}
+          className="mobile-bottom-tab text-teal-700"
+        >
+          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+            <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+            <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+            <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+            <line x1="7" y1="12" x2="17" y2="12" />
+          </svg>
+          <span>Scan</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigateToSection("section-medicines")}
+          className={`mobile-bottom-tab ${activeNavTab === "section-medicines" ? "active" : ""}`}
+        >
+          <NavIcon id="section-medicines" />
+          <span>Catalog</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileDrawerOpen(true)}
+          aria-expanded={mobileDrawerOpen}
+          className={`mobile-bottom-tab ${mobileDrawerOpen ? "active" : ""}`}
+        >
+          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="18" x2="21" y2="18" />
+          </svg>
+          <span>Menu</span>
+        </button>
+      </nav>
+
+      {mobileDrawerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 lg:hidden"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setMobileDrawerOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mobile workspace menu"
+            tabIndex={-1}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                setMobileDrawerOpen(false);
+              }
+            }}
+            className="mobile-app-drawer flex h-full w-[min(86vw,340px)] flex-col bg-white shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5">
+              <div>
+                <p className="text-sm font-bold text-slate-900">PharmaSense</p>
+                <p className="text-xs text-slate-500">
+                  {session.user.name} · {session.user.role}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(false)}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+              {sidebarNavGroups.map((group) => (
+                <div key={group.group}>
+                  <p className="px-2 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
+                    {group.group}
+                  </p>
+                  <div className="space-y-1">
+                    {group.items.map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => navigateToSection(tab.id)}
+                        className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-medium transition ${
+                          activeNavTab === tab.id
+                            ? "bg-teal-50 text-teal-800 font-semibold"
+                            : "text-slate-700 hover:bg-slate-50"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <NavIcon id={tab.id} />
+                          <span>{tab.label}</span>
+                        </span>
+                        {tab.badge && (
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
+                            {tab.badge}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="border-t border-slate-200 bg-slate-50 p-3 space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    setAccountSettingsOpen((isOpen) => !isOpen);
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+                >
+                  Account settings
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    setFormError("");
+                    setPasswordChangeForm({
+                      currentPassword: "",
+                      newPassword: "",
+                      confirmPassword: "",
+                    });
+                    setPasswordChangeOpen(true);
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+                >
+                  Change password
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileDrawerOpen(false);
+                  void handleLogout();
+                }}
+                className="w-full rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-semibold text-rose-700"
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -13,6 +13,7 @@ import reportRoutes from './routes/reports';
 import auditRoutes from './routes/audit';
 import purchaseRoutes from './routes/purchases';
 import userRoutes from './routes/users';
+import adminRoutes from './routes/admin';
 import prisma from './lib/prisma';
 import { sendApiError } from './lib/api';
 import { requireAuth, validateJwtSecret } from './auth';
@@ -92,6 +93,10 @@ app.use(cors({
   },
 }));
 app.use((req, res, next) => {
+  if (req.path === '/health' || req.path === '/health/live') {
+    next();
+    return;
+  }
   const rateLimitKey = `${req.ip ?? req.socket.remoteAddress ?? 'unknown'}:${req.path}`;
 
   const now = Date.now();
@@ -132,8 +137,20 @@ app.use('/api/v1/inventory', requireAuth, inventoryRoutes);
 app.use('/api/v1/alerts', requireAuth, alertRoutes);
 app.use('/api/v1/reports', requireAuth, reportRoutes);
 app.use('/api/v1/audit-logs', requireAuth, auditRoutes);
+app.use('/api/v1/admin', requireAuth, adminRoutes);
+
+app.get('/health/live', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    status: 'ok',
+    service: 'pharmasense-api',
+    uptimeSeconds: Math.round(process.uptime()),
+    timestamp: new Date().toISOString(),
+  });
+});
 
 app.get('/health', async (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
   try {
     await prisma.$queryRaw`SELECT 1`;
     res.json({ status: 'ok', database: 'ok' });
