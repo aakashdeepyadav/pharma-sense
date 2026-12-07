@@ -40,11 +40,28 @@ describe('PharmaSense API', () => {
   it('reports database health', async () => {
     const response = await fetch(`${baseUrl}/health`);
     assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await response.json(), { status: 'ok', database: 'ok' });
     assert.equal(response.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(response.headers.get('x-frame-options'), 'DENY');
     assert.equal(response.headers.get('referrer-policy'), 'no-referrer');
     assert.equal(response.headers.get('x-powered-by'), null);
+  });
+
+  it('reports lightweight liveness health for keep-awake pings', async () => {
+    const response = await fetch(`${baseUrl}/health/live`);
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    const body = (await response.json()) as {
+      status: string;
+      service: string;
+      uptimeSeconds: number;
+      timestamp: string;
+    };
+    assert.equal(body.status, 'ok');
+    assert.equal(body.service, 'pharmasense-api');
+    assert.equal(typeof body.uptimeSeconds, 'number');
+    assert.ok(!Number.isNaN(Date.parse(body.timestamp)));
   });
 
   it('protects inventory routes from anonymous access', async () => {
