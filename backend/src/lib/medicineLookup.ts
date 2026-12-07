@@ -12,6 +12,7 @@ export type ParsedScanFormat =
 export type ParsedScanInfo = {
   rawCode: string;
   format: ParsedScanFormat;
+  resolvedUrl: string | null;
   normalizedBarcode: string | null;
   candidateBarcodes: string[];
   batchNumber: string | null;
@@ -28,6 +29,10 @@ export type OpenFdaMatch = {
   productNdc: string | null;
   activeIngredients: string[];
   pharmClass: string[];
+  indications?: string[];
+  usageNotes?: string | null;
+  warnings?: string[];
+  storageConditions?: string | null;
 };
 
 export type MedicineAiDetails = {
@@ -193,6 +198,7 @@ export function parseScannedCode(rawInput: string): ParsedScanInfo {
   const rawCode = rawInput.trim();
   const structuredFields: Record<string, string> = {};
   let format: ParsedScanFormat = 'text_qr';
+  let resolvedUrl: string | null = null;
   let normalizedBarcode: string | null = null;
   let batchNumber: string | null = null;
   let expiryDate: string | null = null;
@@ -221,6 +227,7 @@ export function parseScannedCode(rawInput: string): ParsedScanInfo {
         return {
           rawCode,
           format,
+          resolvedUrl,
           normalizedBarcode,
           candidateBarcodes: Array.from(candidateSet),
           batchNumber,
@@ -234,10 +241,13 @@ export function parseScannedCode(rawInput: string): ParsedScanInfo {
     }
   }
 
-  // 2. URL / GS1 Digital Link QR
-  if (/^https?:\/\//i.test(rawCode)) {
+  // 2. URL / domain-style QR / GS1 Digital Link QR (e.g. https://... or QR.1MG.COM/...)
+  const looksLikeDomainUrl = /^[a-z0-9-]+(\.[a-z0-9-]+)+\.[a-z]{2,}(\/[^\s]*)?$/i.test(rawCode);
+  if (/^https?:\/\//i.test(rawCode) || looksLikeDomainUrl) {
     try {
-      const url = new URL(rawCode);
+      const normalizedInput = /^https?:\/\//i.test(rawCode) ? rawCode : `https://${rawCode}`;
+      const url = new URL(normalizedInput);
+      resolvedUrl = url.toString();
       const segments = url.pathname.split('/').filter(Boolean);
       const gs1Index = segments.indexOf('01');
       if (gs1Index !== -1 && segments[gs1Index + 1] && /^\d{8,14}$/.test(segments[gs1Index + 1])) {
@@ -269,6 +279,7 @@ export function parseScannedCode(rawInput: string): ParsedScanInfo {
       return {
         rawCode,
         format,
+        resolvedUrl,
         normalizedBarcode,
         candidateBarcodes: Array.from(candidateSet),
         batchNumber,
@@ -292,6 +303,7 @@ export function parseScannedCode(rawInput: string): ParsedScanInfo {
     return {
       rawCode,
       format,
+      resolvedUrl,
       normalizedBarcode,
       candidateBarcodes: Array.from(candidateSet),
       batchNumber: gs1.batchNumber,
@@ -314,6 +326,7 @@ export function parseScannedCode(rawInput: string): ParsedScanInfo {
   return {
     rawCode,
     format,
+    resolvedUrl,
     normalizedBarcode,
     candidateBarcodes: Array.from(candidateSet),
     batchNumber,
@@ -390,6 +403,85 @@ export async function lookupOpenFdaByBarcode(
   }
 }
 
+function summarizeFdaText(value: string[] | undefined, maxLength = 260): string | null {
+  const raw = value?.[0]?.replace(/\s+/g, ' ').trim();
+  if (!raw) return null;
+  return raw.length > maxLength ? `${raw.slice(0, maxLength - 1).trimEnd()}…` : raw;
+}
+
+export async function lookupOpenFdaByName(
+  rawName: string | null | undefined,
+  fetchImpl: typeof fetch = fetch,
+): Promise<OpenFdaMatch | null> {
+  const cleaned = (rawName ?? '')
+    .replace(/\b\d+(\.\d+)?\s*(mg|mcg|g|ml|iu|%)\b/gi, ' ')
+    .replace(/[^a-zA-Z0-9\s-]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (cleaned.length < 3) return null;
+
+  const primaryToken = cleaned.split(' ').filter((w) => w.length >= 3).slice(0, 2).join(' ');
+  if (!primaryToken) return null;
+
+  try {
+    const queryExpr = `(openfda.brand_name:"${primaryToken}"+OR+openfda.generic_name:"${primaryToken}")`;
+    const response = await fetchImpl(
+      `https://api.fda.gov/drug/label.json?search=${encodeURIComponent(queryExpr).replace(/%2BOR%2B/g, '+OR+')}&limit=1`,
+      { signal: AbortSignal.timeout(3000) },
+    );
+    if (!response.ok) return null;
+    const payload = (await response.json()) as {
+      results?: {
+        openfda?: {
+          brand_name?: string[];
+          generic_name?: string[];
+          manufacturer_name?: string[];
+          dosage_form?: string[];
+          product_ndc?: string[];
+          substance_name?: string[];
+          pharm_class_epc?: string[];
+          route?: string[];
+        };
+        active_ingredient?: string[];
+        purpose?: string[];
+        indications_and_usage?: string[];
+        dosage_and_administration?: string[];
+        warnings?: string[];
+        storage_and_handling?: string[];
+      }[];
+    };
+    const item = payload.results?.[0];
+    if (!item) return null;
+
+    const indications = [
+      summarizeFdaText(item.purpose, 220),
+      summarizeFdaText(item.indications_and_usage, 260),
+    ].filter((text): text is string => Boolean(text));
+    const warnings = [summarizeFdaText(item.warnings, 260)].filter((text): text is string => Boolean(text));
+
+    return {
+      brandName: item.openfda?.brand_name?.[0]?.trim() || null,
+      genericName: item.openfda?.generic_name?.[0]?.trim() || null,
+      labelerName: item.openfda?.manufacturer_name?.[0]?.trim() || null,
+      dosageForm: item.openfda?.dosage_form?.[0]?.trim() || item.openfda?.route?.[0]?.trim() || null,
+      productNdc: item.openfda?.product_ndc?.[0]?.trim() || null,
+      activeIngredients: (
+        item.openfda?.substance_name
+        ?? (item.active_ingredient ? [summarizeFdaText(item.active_ingredient, 160) ?? ''] : [])
+      )
+        .map((val) => val.trim())
+        .filter(Boolean),
+      pharmClass: (item.openfda?.pharm_class_epc ?? []).filter(Boolean),
+      indications,
+      usageNotes: summarizeFdaText(item.dosage_and_administration, 260),
+      warnings,
+      storageConditions: summarizeFdaText(item.storage_and_handling, 220),
+    };
+  } catch {
+    return null;
+  }
+}
+
 const MEDICINE_DETAILS_JSON_SCHEMA = {
   name: 'medicine_scan_details',
   strict: true,
@@ -435,6 +527,70 @@ const MEDICINE_DETAILS_JSON_SCHEMA = {
   },
 } as const;
 
+function inferCategoryFromOpenFda(
+  pharmClass: string[],
+  availableCategories: string[],
+): string | null {
+  const joined = pharmClass.join(' ').toLowerCase();
+  const findCat = (keyword: string) =>
+    availableCategories.find((cat) => cat.toLowerCase().includes(keyword)) ?? null;
+  if (joined.includes('antibacterial') || joined.includes('penicillin') || joined.includes('antibiotic')) {
+    return findCat('antibiotic');
+  }
+  if (joined.includes('nonsteroidal') || joined.includes('analgesic')) return findCat('analgesic');
+  if (joined.includes('antihypertensive') || joined.includes('statin') || joined.includes('beta-blocker')) {
+    return findCat('cardio');
+  }
+  if (joined.includes('insulin') || joined.includes('hypoglycemic') || joined.includes('biguanide')) {
+    return findCat('diabet');
+  }
+  if (joined.includes('bronchodilator') || joined.includes('corticosteroid') || joined.includes('antihistamine')) {
+    return findCat('respirat');
+  }
+  if (joined.includes('vitamin')) return findCat('vitamin');
+  return availableCategories[0] ?? null;
+}
+
+function buildFallbackDetails(input: {
+  parsed: ParsedScanInfo;
+  hint?: string;
+  inventoryMatch: ScannedInventoryMedicine | null;
+  openFdaMatch: OpenFdaMatch | null;
+  availableCategories: string[];
+}): MedicineAiDetails | null {
+  const { inventoryMatch, openFdaMatch, availableCategories } = input;
+  if (!inventoryMatch && !openFdaMatch) {
+    return null;
+  }
+
+  const genericName = inventoryMatch?.genericName ?? openFdaMatch?.genericName ?? input.hint?.trim() ?? null;
+  const brandName = inventoryMatch?.brandName ?? openFdaMatch?.brandName ?? null;
+  const basisParts: string[] = [];
+  if (inventoryMatch) basisParts.push(`Matched local PharmaSense catalog barcode ${inventoryMatch.barcode ?? input.parsed.rawCode}`);
+  if (openFdaMatch) basisParts.push('Matched public openFDA drug reference');
+
+  return {
+    identified: Boolean(genericName || brandName),
+    confidence: inventoryMatch ? 'high' : 'medium',
+    genericName,
+    brandName,
+    manufacturer: inventoryMatch?.manufacturer ?? openFdaMatch?.labelerName ?? null,
+    dosageForm: inventoryMatch?.dosageForm ?? openFdaMatch?.dosageForm ?? null,
+    unit: inventoryMatch?.unit ?? 'Tablet',
+    suggestedCategory:
+      inventoryMatch?.categoryName
+      ?? (openFdaMatch ? inferCategoryFromOpenFda(openFdaMatch.pharmClass, availableCategories) : null),
+    therapeuticClass: openFdaMatch?.pharmClass?.[0] ?? null,
+    activeIngredients: openFdaMatch?.activeIngredients ?? (genericName ? [genericName] : []),
+    indications: openFdaMatch?.indications ?? [],
+    usageNotes: openFdaMatch?.usageNotes ?? null,
+    warnings: openFdaMatch?.warnings ?? [],
+    storageConditions: openFdaMatch?.storageConditions ?? null,
+    identificationBasis: `${basisParts.join(' and ')}.`,
+    disclaimer: 'Reference information for inventory support only; verify physical packaging label before dispensing.',
+  };
+}
+
 export async function lookupMedicineDetailsWithOpenAi(
   input: {
     parsed: ParsedScanInfo;
@@ -463,7 +619,7 @@ export async function lookupMedicineDetailsWithOpenAi(
     'Given a scanned barcode or QR code payload, parsed GS1/JSON/URL metadata, optional user hint, optional openFDA match, and optional local inventory match, return structured JSON medicine details.',
     'Accuracy rules:',
     '1. If a local inventory match or openFDA match or explicit QR text/JSON/GS1 product label identifies the medicine, set identified=true and populate accurate reference monograph details.',
-    '2. If the input is only an opaque numeric barcode (e.g. random EAN/UPC digits) with NO inventory match, NO openFDA match, NO user hint, and you are not certain of the exact product from those digits alone, NEVER fabricate or guess a random medicine name: set identified=false, confidence="low", leave genericName/brandName/manufacturer/dosageForm as null, and explain in identificationBasis that numeric retail/batch barcodes require QR text, an existing catalog barcode, or a label hint.',
+    '2. If the input is only an opaque numeric barcode (e.g. random EAN/UPC digits) or an opaque short QR URL (like qr.1mg.com/...) with NO inventory match, NO openFDA match, NO user hint, and no drug name inside the payload, NEVER fabricate or guess a random medicine name: set identified=false, confidence="low", leave genericName/brandName/manufacturer/dosageForm as null, and explain in identificationBasis that opaque tracking QRs/barcodes need a label hint or catalog match.',
     '3. Match suggestedCategory to one of the availableCategories when appropriate.',
     '4. Always keep usageNotes and warnings concise, factual, non-prescriptive, and suitable for pharmacy inventory staff.',
     '5. Always set disclaimer to: "Reference information for inventory support only; verify physical packaging label before dispensing."',
@@ -472,6 +628,7 @@ export async function lookupMedicineDetailsWithOpenAi(
   const userPayload = {
     scannedCode: input.parsed.rawCode,
     format: input.parsed.format,
+    resolvedUrl: input.parsed.resolvedUrl,
     normalizedBarcode: input.parsed.normalizedBarcode,
     batchNumber: input.parsed.batchNumber,
     expiryDate: input.parsed.expiryDate,
@@ -493,33 +650,58 @@ export async function lookupMedicineDetailsWithOpenAi(
   };
 
   try {
-    const response = await fetchImpl(`${baseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.1,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: JSON.stringify(userPayload) },
-        ],
-        response_format: {
-          type: 'json_schema',
-          json_schema: MEDICINE_DETAILS_JSON_SCHEMA,
-        },
-      }),
-      signal: AbortSignal.timeout(15_000),
-    });
+    let response: Response | null = null;
+    let errorCode: string | undefined;
 
-    if (!response.ok) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      response = await fetchImpl(`${baseUrl}/chat/completions`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.1,
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: JSON.stringify(userPayload) },
+          ],
+          response_format: {
+            type: 'json_schema',
+            json_schema: MEDICINE_DETAILS_JSON_SCHEMA,
+          },
+        }),
+        signal: AbortSignal.timeout(15_000),
+      });
+
+      if (response.ok) break;
+
+      try {
+        const errJson = (await response.json()) as { error?: { code?: string; type?: string } };
+        errorCode = errJson.error?.code ?? errJson.error?.type;
+      } catch {
+        errorCode = undefined;
+      }
+
+      if (response.status === 429 && errorCode !== 'insufficient_quota' && attempt === 0) {
+        await new Promise((resolve) => setTimeout(resolve, 400));
+        continue;
+      }
+      break;
+    }
+
+    if (!response || !response.ok) {
+      const status = response?.status ?? 500;
+      const friendlyError =
+        errorCode === 'insufficient_quota'
+          ? 'OpenAI quota exceeded for OpenAPI_KEY (429 insufficient_quota) — check billing/credits on platform.openai.com, or rely on free openFDA / catalog lookup below.'
+          : `OpenAI lookup returned HTTP ${status}${errorCode ? ` (${errorCode})` : ''}`;
       return {
         configured: true,
         model,
         status: 'error',
-        error: `OpenAI lookup returned HTTP ${response.status}`,
+        error: friendlyError,
         details: null,
       };
     }
@@ -563,7 +745,7 @@ export async function lookupScannedMedicine(
   const parsed = parseScannedCode(input.code);
   const now = new Date();
 
-  const [matchedMedicine, categories, openFdaMatch] = await Promise.all([
+  const [matchedMedicine, categories, barcodeOpenFda] = await Promise.all([
     prisma.medicine.findFirst({
       where: {
         OR: parsed.candidateBarcodes.map((barcode) => ({
@@ -609,6 +791,30 @@ export async function lookupScannedMedicine(
       }
     : null;
 
+  const fallbackQueryName =
+    input.hint?.trim()
+    || parsed.structuredFields.genericName
+    || parsed.structuredFields.brandName
+    || parsed.structuredFields.name
+    || inventoryMatch?.genericName
+    || (parsed.format === 'text_qr' && !/^[\w./:-]+$/i.test(parsed.rawCode) ? parsed.rawCode : null);
+
+  let openFdaMatch = barcodeOpenFda;
+  if (!openFdaMatch && fallbackQueryName) {
+    openFdaMatch = await lookupOpenFdaByName(fallbackQueryName, fetchImpl);
+  } else if (openFdaMatch && !openFdaMatch.indications?.length && (openFdaMatch.genericName || openFdaMatch.brandName)) {
+    const labelExtra = await lookupOpenFdaByName(openFdaMatch.genericName ?? openFdaMatch.brandName, fetchImpl);
+    if (labelExtra) {
+      openFdaMatch = {
+        ...openFdaMatch,
+        indications: labelExtra.indications,
+        usageNotes: labelExtra.usageNotes,
+        warnings: labelExtra.warnings,
+        storageConditions: labelExtra.storageConditions,
+      };
+    }
+  }
+
   const aiLookup = await lookupMedicineDetailsWithOpenAi(
     {
       parsed,
@@ -619,6 +825,16 @@ export async function lookupScannedMedicine(
     },
     fetchImpl,
   );
+
+  if (!aiLookup.details && (openFdaMatch || inventoryMatch)) {
+    aiLookup.details = buildFallbackDetails({
+      parsed,
+      hint: input.hint,
+      inventoryMatch,
+      openFdaMatch,
+      availableCategories: categories.map((cat) => cat.name),
+    });
+  }
 
   return {
     scannedCode: parsed.rawCode,

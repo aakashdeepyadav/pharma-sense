@@ -33,6 +33,45 @@ describe('Barcode & QR medicine lookup utilities', () => {
     assert.equal(jsonQr.normalizedBarcode, '8901112223334');
     assert.equal(jsonQr.batchNumber, 'PCM-9');
     assert.equal(jsonQr.expiryDate, '2027-11-15');
+
+    const domainQr = parseScannedCode('QR.1MG.COM/5LEN2HCFS7EKCW2N');
+    assert.equal(domainQr.format, 'url_qr');
+    assert.equal(domainQr.resolvedUrl, 'https://qr.1mg.com/5LEN2HCFS7EKCW2N');
+  });
+
+  it('surfaces insufficient_quota cleanly when OpenAI returns HTTP 429', async () => {
+    const previousOpenApi = process.env.OpenAPI_KEY;
+    process.env.OpenAPI_KEY = 'sk-quota-test-key';
+    try {
+      let calls = 0;
+      const res = await lookupMedicineDetailsWithOpenAi(
+        {
+          parsed: parseScannedCode('QR.1MG.COM/5LEN2HCFS7EKCW2N'),
+          inventoryMatch: null,
+          openFdaMatch: null,
+          availableCategories: ['Analgesics'],
+        },
+        async () => {
+          calls += 1;
+          return new Response(
+            JSON.stringify({
+              error: {
+                message: 'You exceeded your current quota, please check your plan and billing details.',
+                type: 'insufficient_quota',
+                code: 'insufficient_quota',
+              },
+            }),
+            { status: 429, headers: { 'Content-Type': 'application/json' } },
+          );
+        },
+      );
+      assert.equal(calls, 1);
+      assert.equal(res.status, 'error');
+      assert.match(res.error ?? '', /insufficient_quota/i);
+    } finally {
+      if (previousOpenApi === undefined) delete process.env.OpenAPI_KEY;
+      else process.env.OpenAPI_KEY = previousOpenApi;
+    }
   });
 
   it('uses OpenAPI_KEY cleanly and skips gracefully when unconfigured', async () => {

@@ -1224,3 +1224,119 @@ test("identifies scanned barcode or QR code medicine details via scan-lookup and
   await expect(medicineDialog.getByLabel("Brand name")).toHaveValue("Amoxil");
   await expect(medicineDialog.getByPlaceholder("Scan or enter a barcode")).toHaveValue("08901234567892");
 });
+
+test("supports domain QR link and free openFDA fallback hint when OpenAI quota is exceeded", async ({
+  page,
+}) => {
+  await mockDashboardApi(page, "Staff");
+  await page.route("**/api/v1/medicines/scan-lookup", async (route) => {
+    const body = route.request().postDataJSON() as { code: string; hint?: string };
+    if (!body.hint) {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: {
+            scannedCode: "QR.1MG.COM/5LEN2HCFS7EKCW2N",
+            parsed: {
+              rawCode: "QR.1MG.COM/5LEN2HCFS7EKCW2N",
+              format: "url_qr",
+              resolvedUrl: "https://qr.1mg.com/5LEN2HCFS7EKCW2N",
+              normalizedBarcode: null,
+              batchNumber: null,
+              expiryDate: null,
+              serialNumber: null,
+              structuredFields: {},
+            },
+            inventoryMatch: null,
+            openFdaMatch: null,
+            aiLookup: {
+              configured: true,
+              model: "gpt-4o-mini",
+              status: "error",
+              error: "OpenAI quota exceeded for OpenAPI_KEY (429 insufficient_quota)",
+              details: null,
+            },
+          },
+        }),
+      });
+      return;
+    }
+
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        success: true,
+        data: {
+          scannedCode: "QR.1MG.COM/5LEN2HCFS7EKCW2N",
+          parsed: {
+            rawCode: "QR.1MG.COM/5LEN2HCFS7EKCW2N",
+            format: "url_qr",
+            resolvedUrl: "https://qr.1mg.com/5LEN2HCFS7EKCW2N",
+            normalizedBarcode: null,
+            batchNumber: null,
+            expiryDate: null,
+            serialNumber: null,
+            structuredFields: {},
+          },
+          inventoryMatch: null,
+          openFdaMatch: {
+            brandName: "TYLENOL",
+            genericName: "ACETAMINOPHEN",
+            labelerName: "McNeil Consumer Healthcare",
+            dosageForm: "TABLET",
+            productNdc: "50580-449",
+            activeIngredients: ["ACETAMINOPHEN"],
+            pharmClass: ["Analgesic"],
+          },
+          aiLookup: {
+            configured: true,
+            model: "gpt-4o-mini",
+            status: "error",
+            error: "OpenAI quota exceeded for OpenAPI_KEY (429 insufficient_quota)",
+            details: {
+              identified: true,
+              confidence: "medium",
+              genericName: "ACETAMINOPHEN",
+              brandName: "TYLENOL",
+              manufacturer: "McNeil Consumer Healthcare",
+              dosageForm: "TABLET",
+              unit: "Tablet",
+              suggestedCategory: "Analgesics",
+              therapeuticClass: "Analgesic",
+              activeIngredients: ["ACETAMINOPHEN"],
+              indications: ["Temporarily reduces fever and relieves minor aches and pains."],
+              usageNotes: null,
+              warnings: ["Do not exceed recommended dose."],
+              storageConditions: null,
+              identificationBasis: "Matched public openFDA drug reference.",
+              disclaimer: "Reference information for inventory support only; verify physical packaging label before dispensing.",
+            },
+          },
+        },
+      }),
+    });
+  });
+
+  await signIn(page);
+  await page.getByRole("button", { name: /Scan Barcode/ }).click();
+
+  const scannerDialog = page.getByRole("dialog", { name: "Scan barcode or QR code" });
+  await scannerDialog.getByLabel("Barcode or QR code value").fill("QR.1MG.COM/5LEN2HCFS7EKCW2N");
+  await scannerDialog.getByRole("button", { name: "Identify medicine" }).click();
+
+  await expect(scannerDialog.getByRole("link", { name: /Open QR verification link/ })).toHaveAttribute(
+    "href",
+    "https://qr.1mg.com/5LEN2HCFS7EKCW2N",
+  );
+  await expect(scannerDialog.getByText(/429 insufficient_quota/)).toBeVisible();
+
+  await scannerDialog.getByLabel("Packaging hint for medicine lookup").fill("Paracetamol");
+  await scannerDialog.getByRole("button", { name: "Identify with hint" }).click();
+
+  await expect(scannerDialog.getByText("Reference Monograph (openFDA / Catalog fallback)")).toBeVisible();
+  await expect(scannerDialog.getByText("TYLENOL · ACETAMINOPHEN")).toBeVisible();
+  await expect(scannerDialog.getByText("Do not exceed recommended dose.")).toBeVisible();
+});
