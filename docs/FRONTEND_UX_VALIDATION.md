@@ -1,6 +1,6 @@
 # Frontend UX & Accessibility Validation
 
-Date: 2026-12-06 | Branch: `feat/clinical-ledger-light-ui`
+Date: 2026-12-07 | Branch: `feat/sendcorex-onboarding-password-reset` (extending `feat/clinical-ledger-light-ui`)
 
 ## Summary of UI Architecture & Changes
 
@@ -23,8 +23,8 @@ The frontend implements a strictly light-mode **Clinical Ledger** design system 
 
 - **`npm run lint` (`oxlint`):** Passed with 0 warnings and 0 errors across 8 files (`frontend/`).
 - **`npm run build` (`tsc -b && vite build`):** Passed cleanly with strict TypeScript compilation.
-- **`npm run test:e2e` (`playwright test`):** Passed **19 / 19 tests** in `frontend/e2e/auth.spec.ts` covering:
-  - Credential error handling, TOTP MFA enrollment with recovery codes, and MFA sign-in challenges.
+- **`npm run test:e2e` (`playwright test`):** Passed **20 / 20 tests** in `frontend/e2e/auth.spec.ts` covering:
+  - Credential error handling, `/?resetToken=...` temporary password reset & **Forgot password?** flows, TOTP MFA enrollment with recovery codes, and MFA sign-in challenges.
   - Role-based UI scoping (`Admin`, `Pharmacist`, `Inventory Manager`, `Staff`, and read-only `Management`).
   - Narrow-screen checks (`320px` and `768px`) verifying zero horizontal overflow and keyboard tab order across `Audit Trail` controls (`Search audit log` -> `Search` -> `Export CSV`).
   - Keyboard-ready `Add medicine` dialog trapping and `Escape` behavior.

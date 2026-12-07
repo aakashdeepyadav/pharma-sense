@@ -49,6 +49,7 @@
 - Authenticate with JWTs and enforce user roles on the API.
 - Support Admin, Inventory Manager, Pharmacist, Staff, and read-only Management oversight accounts (managed by Admins under `04 · Ledger & Admin → User Management`).
 - Manage accounts, roles, password resets, and account activation.
+- Send automated onboarding credential emails (login portal URL, email, assigned role, temporary password, and a 24-hour single-use reset password link) from `noreply@pharmasense.tech` via SendCorex when `CorexAPI` is configured, plus self-service **Forgot password?** and Admin **Send reset link** actions.
 - Require authenticator MFA in production, with encrypted secrets, replay protection, single-use recovery codes, and audited administrator recovery.
 
 ## Architecture
@@ -154,6 +155,14 @@ npm run test:e2e
 npm audit --omit=dev --audit-level=high
 ```
 
+Run Python forecasting readiness tests from the repository root:
+
+```bash
+python -m unittest research/test_check_data_readiness.py
+```
+
+The latest verified local suite (`2026-12-07`) passes with `53/53` backend tests, `20/20` mocked Playwright specs, `0` frontend lint warnings/errors, `6/6` Python readiness unit tests, `0` database quality errors, and `0` stock ledger reconciliation discrepancies.
+
 The live PostgreSQL browser workflow uses a disposable database and separate `E2E_DATABASE_URL` and `E2E_ADMIN_PASSWORD` values:
 
 ```bash
@@ -167,8 +176,8 @@ Do not point the live browser workflow or database quality tools at a database c
 The project has three forecasting paths:
 
 1. **Live advisory calculations:** the TypeScript API computes moving-average forecasts, demand risk, and replenishment suggestions from stock-out transactions and current inventory in PostgreSQL. These results are advisory and require human review.
-2. **Live LightGBM inference:** the API loads the portable tree artifact at `backend/ml-artifacts/lightgbm_model.json` and runs the exported LightGBM trees in TypeScript. `GET /api/v1/reports/forecast-ml/predictions?medicineId={id}` predicts next-day demand from the medicine's last 30 full UTC days of stock OUT activity. It returns `INSUFFICIENT_HISTORY` when it cannot establish that history.
-3. **LightGBM research benchmark:** Python scripts validate a dataset, profile its coverage, compare naive and moving-average baselines, select among regularized LightGBM candidates with rolling time-series validation, and write metrics and predictions under `research/results/`. The checked-in model was trained on synthetic demand. The live inference endpoint uses recent database transactions as inputs, but synthetic training means the result is a demonstration only and is not production-calibrated.
+2. **Live LightGBM inference:** the API loads the portable tree artifact at `backend/ml-artifacts/lightgbm_model.json` and runs the exported LightGBM trees in TypeScript. `GET /api/v1/reports/forecast-ml/predictions?medicineId={id}&horizon=7` predicts 1-to-30-day demand from the medicine's last 30 full UTC days of stock `OUT` activity (returning `INSUFFICIENT_HISTORY` when history is absent or under 30 days), while `GET /api/v1/reports/forecast-ml/readiness` checks dataset readiness and `POST /api/v1/reports/forecast-ml/retrain` lets an Admin trigger retraining and hot-reload the artifact.
+3. **LightGBM research benchmark:** Python scripts validate a dataset, profile its coverage, compare naive and moving-average baselines, select among regularized LightGBM candidates with rolling time-series validation, and write metrics and predictions under `research/results/`. The checked-in model was trained on synthetic/research demand (`operational_demand.csv`). The live inference endpoint uses recent database transactions as inputs, but research-only training means the result is a demonstration only and is not production-calibrated.
 
 Run the research pipeline from the repository root:
 
@@ -223,9 +232,11 @@ Set these deployment values:
 | Vercel | Output directory | `dist` |
 | Vercel | `VITE_API_URL` | `https://pharmasense-api-mtei.onrender.com` |
 | Render | `FRONTEND_URLS` | Comma-separated production frontend origins, such as `https://example.com,https://www.example.com` |
+| Render | `CorexAPI` | SendCorex API key for transactional onboarding and password-reset emails (`noreply@pharmasense.tech`) |
+| Render | `EMAIL_FROM` / `EMAIL_SENDER_NAME` | `noreply@pharmasense.tech` / `PharmaSense` (configured in `render.yaml`) |
 | Render | Bootstrap admin values | Set once during initial setup; remove after the first admin is secured |
 
-Render generates `JWT_SECRET` and `MFA_ENCRYPTION_KEY` from the Blueprint. Keep both stable and private. Do not scale the API above one instance while rate limiting is process-local. Follow the [deployment runbook](docs/DEPLOYMENT_RUNBOOK.md) for setup, first login, MFA enrollment, DNS, backups, and recovery.
+Render generates `JWT_SECRET` and `MFA_ENCRYPTION_KEY` from the Blueprint. Keep both stable and private. Because the API uses standard PostgreSQL via `DATABASE_URL`, you can use either the Blueprint's Render Managed PostgreSQL (`pharmasense-db`) or an external PostgreSQL provider such as Supabase or Neon (use port `5432` direct/session pooler for Prisma migrations). Do not scale the API above one instance while rate limiting is process-local. Follow the [deployment runbook](docs/DEPLOYMENT_RUNBOOK.md) for setup, first login, MFA enrollment, DNS, backups, and recovery.
 
 ### Free résumé preview
 

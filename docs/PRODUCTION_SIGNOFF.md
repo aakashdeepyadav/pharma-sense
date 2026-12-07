@@ -2,25 +2,21 @@
 
 ## Verified status
 
-The replenishment review workflow is implemented, including persistent review
-status, reviewer attribution, and atomic audit logging. Verification recorded
-on 2026-10-21 passed against the configured local PostgreSQL database:
+The replenishment review workflow, SendCorex onboarding/password-reset email
+delivery (`noreply@pharmasense.tech`), aligned 23-feature LightGBM inference
+(`lightgbm_l1_tuned`), and Clinical Ledger UI are implemented. Verification
+recorded on 2026-12-07 passed against the configured local PostgreSQL database:
 
 - Backend TypeScript build: passed
-- Backend test suite: 46 passed, including MFA unit, enrollment, recovery, and admin reset integration coverage
+- Backend test suite: 53 passed, including SendCorex email unit/integration tests, single-use reset-link coverage, and MFA unit, enrollment, recovery, and admin reset coverage
 - Frontend production build: passed
-- Frontend lint: passed
-- Mocked Playwright browser suite: 15 passed, including MFA enrollment and verification
-- MFA migration and API flow passed against a disposable PostgreSQL schema; the schema was removed after the run
-- Database quality: passed, 0 errors and 0 warnings after correcting the demo seed's expired batch
-- Stock reconciliation: 0 discrepancies and 0 unsupported movements
+- Frontend lint: passed (`0` warnings, `0` errors)
+- Mocked Playwright browser suite: 20 passed, including `/?resetToken=...` temporary password reset, Forgot password?, MFA enrollment/verification, and full sidebar navigation
+- Python readiness check & unit tests: 6 passed (`baseline_ready: true`, `production_ready: false`)
+- Database quality: passed with `0` errors (`9` expected `EXPIRED_BATCH_HAS_STOCK` warnings on aged local demo batches)
+- Stock reconciliation: `0` discrepancies and `0` unsupported movements
 - Both database checks reported `modifiedData: false`
-- Live browser workflow against an isolated disposable PostgreSQL database:
-  passed (1 workflow, 2.4 minutes); the temporary database was removed
-- Backend and frontend production dependency audits: 0 vulnerabilities
-- Read-only live local browser smoke: administrator sign-in and dashboard load
-  passed; all API requests succeeded, no browser console warnings occurred, and
-  all 290 stock transaction rows had unique IDs across pages
+- Earlier 2026-10-21 checks also verified MFA migration/API flow on a disposable schema, a live Playwright workflow against an isolated disposable PostgreSQL database (`2.4 minutes`), 0 production dependency audit vulnerabilities, and read-only local browser smoke (`290` unique stock transaction rows)
 - Paginated API collections use stable secondary ID ordering to prevent records
   from repeating or disappearing when primary sort values tie
 

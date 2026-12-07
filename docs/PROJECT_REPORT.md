@@ -4,7 +4,7 @@
 
 PharmaSense is a medicine inventory and decision-support system designed for pharmacies and healthcare inventory teams. The project combines operational stock management, alerting, auditability, and a forecasting pipeline that can support replenishment planning without allowing model output to trigger purchases automatically.
 
-The project has a complete, locally verified inventory workflow spanning authentication, role-based access, medicine and supplier management, receiving and issuing, purchases, alerts, reporting, audit history, and human-reviewed replenishment decisions. Authenticator MFA is implemented and required by the Render Blueprint. Production hosting, deployed MFA recovery rehearsal, backup/restore, and forecasting validation with representative operational data remain open.
+The project has a complete, locally verified inventory workflow spanning authentication, role-based access, SendCorex onboarding and password-reset emails (`noreply@pharmasense.tech`), medicine and supplier management, receiving and issuing, purchases, alerts, reporting, audit history, and human-reviewed replenishment decisions. Authenticator MFA is implemented and required by the Render Blueprint, and the Clinical Ledger frontend includes dependency-free SVG analytics, `320px+` mobile responsiveness, and `@zxing/browser` barcode scanning. Production hosting, deployed MFA recovery rehearsal, backup/restore, and forecasting validation with representative operational data remain open.
 
 ## 2. Project Objective
 
@@ -110,15 +110,16 @@ This is important because model output is treated as advisory evidence, not as a
 
 ### Completed and working
 
-- inventory management operations
-- auth and role checks
-- stock transaction logic
-- alerts for stock and expiry risk
-- report APIs for forecast baseline and replenishment guidance
+- inventory management operations (medicines, categories, suppliers, batches, purchases)
+- JWT auth, 5 RBAC roles (`Admin`, `Pharmacist`, `Inventory Manager`, `Staff`, `Management`), TOTP MFA, and server-side token revocation
+- SendCorex transactional email onboarding (`noreply@pharmasense.tech`), 24-hour single-use `/?resetToken=...` password-reset links, and self-service **Forgot password?** flow
+- atomic stock transaction logic (`IN`, `OUT`, `ADJ`) with expired-batch blocking and PostgreSQL `CHECK` constraints
+- deterministic alerts for stock and expiry risk with acknowledgement and auto-resolution
+- report APIs for summary analytics, admin statistics, forecast baseline, live 23-feature LightGBM predictions (`1–30` day horizon), Python readiness/retraining, and replenishment guidance
 - shared replenishment review state with reviewer attribution and transactional audit records
-- dashboard review status showing who made the latest decision
-- fleet of background validation and readiness checks
-- ML research pipeline and evaluation metrics
+- Clinical Ledger frontend with sidebar navigation, interactive SVG charts, `320px+` mobile ergonomics, and `@zxing/browser` barcode scanning
+- background validation and ledger reconciliation checks (`db:quality`, `db:reconcile`)
+- ML research pipeline (`lightgbm_l1_tuned`, holdout MAE `0.394`, RMSE `1.011` on `operational_demand.csv`) and evaluation metrics
 
 ### Remaining before production use
 
@@ -128,14 +129,13 @@ This is important because model output is treated as advisory evidence, not as a
 
 ## 7. Verified Results
 
-The latest local verification was recorded on 2026-10-21:
+The latest local verification was recorded on **2026-12-07**:
 
-- Backend TypeScript build, Prisma schema validation, and all 46 tests passed.
-- Frontend lint and production build passed; all 15 mocked Playwright tests passed.
-- MFA migration, enrollment, replay rejection, and single-use recovery passed on a temporary PostgreSQL schema, which was removed afterward.
-- One live Playwright workflow passed against an isolated disposable PostgreSQL database; the temporary database was removed.
-- Database quality reported 0 errors and 0 warnings; stock reconciliation reported 0 discrepancies. Both checks were read-only.
-- Backend and frontend production dependency audits reported 0 vulnerabilities.
+- Backend TypeScript build and all **53 / 53** backend tests passed (including SendCorex unit tests and onboarding/reset-link API integration tests).
+- Frontend lint (`oxlint`, 0 warnings/0 errors) and production build passed; all **20 / 20** mocked Playwright tests passed (including `/?resetToken=...` and **Forgot password?** flows).
+- Python forecasting readiness check (`baseline_ready: true`, `production_ready: false`) and **6 / 6** Python readiness unit tests passed.
+- Database quality reported `0` errors (`9` expected `EXPIRED_BATCH_HAS_STOCK` warnings on aged local demo batches); stock reconciliation reported `0` discrepancies and `0` unsupported movements. Both checks were read-only (`modifiedData: false`).
+- Earlier 2026-10-21 baseline checks also verified MFA migration/enrollment/replay rejection on a temporary PostgreSQL schema, a live Playwright workflow on an isolated disposable PostgreSQL database, and 0 high-severity production dependency vulnerabilities.
 - The Render Blueprint YAML syntax parses; Render CLI validation and hosted deployment remain unverified.
 
 ## 8. Result Interpretation

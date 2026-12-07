@@ -15,6 +15,8 @@ Review these controls for every release and whenever deployment topology changes
 - [x] Development seeding requires an environment-provided password, rejects production mode, and does not log the secret.
 - [x] Health, authentication, anonymous protected-route rejection, and role-denial behavior have API tests.
 - [x] Production requires authenticator MFA for every role that can access or change operational inventory; enrollment creates single-use recovery codes and TOTP secrets are encrypted at rest.
+- [x] Password reset links (`/?resetToken=...`) use dedicated `'password-reset'` JWTs rejected by `requireAuth`, are bound to `User.sessionVersion` for single-use enforcement, are rate-limited, and never log plaintext temporary passwords or tokens.
+- [x] SendCorex email integration reads `CorexAPI` from environment configuration, HTML-escapes interpolated user fields, and restricts emailed portal URLs to `APP_URL` or allow-listed `FRONTEND_URLS` origins.
 - [ ] Review CSP and HSTS at the actual frontend/HTTPS termination layer before deployment.
 - [ ] Define trusted proxy behavior and shared login throttling before placing multiple API instances behind a reverse proxy.
 - [ ] Rotate the signing key through a documented key-rotation procedure; changing it invalidates all existing access tokens.

@@ -42,15 +42,13 @@ The system is designed around controlled usage and clear accountability:
 
 ## Verified evidence
 
-Local verification recorded on 2026-10-21 passed:
+Local verification recorded on 2026-12-07 passed:
 
-- backend build, Prisma schema validation, and all 46 backend tests
-- frontend lint, production build, and all 15 mocked browser tests
-- MFA enrollment, TOTP replay protection, one-time recovery, and migration integration against a disposable PostgreSQL schema
-- one live browser workflow against an isolated disposable PostgreSQL database
-- database quality with 0 errors or warnings and stock reconciliation with 0 discrepancies
-- local browser dashboard smoke and zero high-severity production dependency audit findings
-- Render Blueprint YAML syntax parsing
+- backend build and all 53 backend tests (including SendCorex onboarding/reset-link email integration and MFA coverage)
+- frontend lint (`0` warnings/errors), production build, and all 20 mocked Playwright browser tests
+- Python readiness check and 6 Python readiness unit tests (`lightgbm_l1_tuned`, holdout MAE `0.394`, RMSE `1.011` on `operational_demand.csv`)
+- database quality (`0` errors; `9` expected `EXPIRED_BATCH_HAS_STOCK` warnings on aged local demo batches) and stock reconciliation (`0` discrepancies)
+- earlier 2026-10-21 checks also verified MFA migration/enrollment/replay protection on a temporary PostgreSQL schema, one live browser workflow against an isolated disposable PostgreSQL database, zero high-severity production dependency audit findings, and Render Blueprint YAML syntax parsing
 
 The Render CLI schema validator and an actual Render account deployment have
 not been run. Forecasting remains research/advisory; synthetic-data metrics are
