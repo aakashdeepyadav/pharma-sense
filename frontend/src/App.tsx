@@ -359,6 +359,7 @@ type MedicineScanLookupResult = {
   parsed: {
     rawCode: string;
     format: string;
+    resolvedUrl?: string | null;
     normalizedBarcode: string | null;
     batchNumber: string | null;
     expiryDate: string | null;
@@ -3690,10 +3691,21 @@ function App() {
                     </div>
                   </div>
                   {(scanResult.parsed.normalizedBarcode ||
+                    scanResult.parsed.resolvedUrl ||
                     scanResult.parsed.batchNumber ||
                     scanResult.parsed.expiryDate ||
                     scanResult.parsed.serialNumber) && (
-                    <div className="flex flex-wrap gap-3 text-xs text-slate-600 pt-1">
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-slate-600 pt-1">
+                      {scanResult.parsed.resolvedUrl && (
+                        <a
+                          href={scanResult.parsed.resolvedUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 rounded-md border border-teal-200 bg-teal-50 px-2 py-0.5 font-semibold text-teal-800 hover:bg-teal-100"
+                        >
+                          Open QR verification link ↗
+                        </a>
+                      )}
                       {scanResult.parsed.normalizedBarcode && (
                         <span>
                           Barcode/GTIN: <strong className="font-mono text-slate-800">{scanResult.parsed.normalizedBarcode}</strong>
@@ -3779,7 +3791,9 @@ function App() {
                     <div className="flex flex-wrap items-start justify-between gap-2">
                       <div>
                         <p className="text-[11px] font-semibold uppercase tracking-wider text-teal-700">
-                          AI Medicine Reference ({scanResult.aiLookup.model ?? "OpenAI"})
+                          {scanResult.aiLookup.status === "ok"
+                            ? `AI Medicine Reference (${scanResult.aiLookup.model ?? "OpenAI"})`
+                            : "Reference Monograph (openFDA / Catalog fallback)"}
                         </p>
                         <h4 className="text-base font-bold text-slate-900">
                           {scanResult.aiLookup.details.identified
@@ -3800,7 +3814,7 @@ function App() {
                       {scanResult.aiLookup.details.identificationBasis}
                     </p>
 
-                    {scanResult.aiLookup.details.identified ? (
+                    {scanResult.aiLookup.details.identified && (
                       <div className="space-y-2.5 text-xs text-slate-700">
                         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-lg bg-slate-50 p-2.5">
                           <div>
@@ -3856,34 +3870,40 @@ function App() {
                           </div>
                         )}
                       </div>
-                    ) : (
-                      <form
-                        onSubmit={(event) => {
-                          event.preventDefault();
-                          void handleGlobalScanLookup(scanResult.scannedCode, scanHint);
-                        }}
-                        className="flex flex-col sm:flex-row gap-2 pt-1"
-                      >
-                        <input
-                          value={scanHint}
-                          onChange={(event) => setScanHint(event.target.value)}
-                          placeholder="Type printed brand/generic name from box..."
-                          aria-label="Packaging hint for AI identification"
-                          className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800"
-                        />
-                        <button
-                          type="submit"
-                          disabled={scanLookupLoading || !scanHint.trim()}
-                          className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
-                        >
-                          Identify with hint
-                        </button>
-                      </form>
                     )}
-
                     <p className="text-[11px] text-slate-500 border-t border-slate-100 pt-2">
                       {scanResult.aiLookup.details.disclaimer}
                     </p>
+                  </div>
+                )}
+
+                {!scanResult.aiLookup.details?.identified && (
+                  <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
+                    <p className="text-xs text-slate-600">
+                      Opaque tracking QR links or retail barcodes (such as 1mg QR shortlinks) do not encode the medicine name. Enter the brand or generic name printed on the box below to look up free openFDA drug details.
+                    </p>
+                    <form
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void handleGlobalScanLookup(scanResult.scannedCode, scanHint);
+                      }}
+                      className="flex flex-col sm:flex-row gap-2"
+                    >
+                      <input
+                        value={scanHint}
+                        onChange={(event) => setScanHint(event.target.value)}
+                        placeholder="Type printed brand/generic name (e.g. Amoxicillin, Paracetamol)..."
+                        aria-label="Packaging hint for medicine lookup"
+                        className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800"
+                      />
+                      <button
+                        type="submit"
+                        disabled={scanLookupLoading || !scanHint.trim()}
+                        className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                      >
+                        Identify with hint
+                      </button>
+                    </form>
                   </div>
                 )}
 
