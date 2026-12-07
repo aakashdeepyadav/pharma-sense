@@ -3460,7 +3460,7 @@ function App() {
       <div className="dashboard-layout">
         <aside className="telemetry-sidebar">
           <div className="flex flex-col flex-1 min-h-0">
-            <div className="flex items-center justify-between gap-2.5 px-1 py-1 lg:px-4 lg:py-3.5 lg:border-b lg:border-slate-200 shrink-0">
+            <div className="flex items-center justify-between gap-2.5 px-1 py-1 lg:px-4 lg:py-3.5 lg:border-b lg:border-emerald-700/60 shrink-0">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="auth-mark shrink-0">
                   <span />
@@ -3468,12 +3468,12 @@ function App() {
                   <span />
                 </div>
                 <div className="min-w-0">
-                  <p className="text-sm font-bold text-slate-900 tracking-tight truncate">
+                  <p className="text-sm font-bold text-white tracking-tight truncate">
                     PharmaSense
                   </p>
                   <div className="flex items-center gap-1.5">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                    <span className="text-[11px] font-medium text-slate-500 truncate">
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-300 shrink-0" />
+                    <span className="text-[11px] font-medium text-emerald-100/85 truncate">
                       Dispensary Active
                     </span>
                   </div>
@@ -3483,9 +3483,9 @@ function App() {
                 type="button"
                 onClick={() => setMobileDrawerOpen(true)}
                 aria-label="Open mobile menu"
-                className="lg:hidden !min-h-0 flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 !pl-1.5 !pr-2.5 !py-1 shrink-0 max-w-[52%] hover:bg-slate-100"
+                className="lg:hidden !min-h-0 flex items-center gap-2 rounded-full border border-emerald-200/30 bg-white/15 !pl-1.5 !pr-2.5 !py-1 shrink-0 max-w-[52%] hover:bg-white/25"
               >
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white border border-slate-200 text-[10px] font-semibold text-slate-700">
+                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-emerald-50 border border-emerald-200 text-[10px] font-semibold text-emerald-900">
                   {session.user.name
                     .split(" ")
                     .map((part) => part.charAt(0))
@@ -3494,10 +3494,10 @@ function App() {
                     .toUpperCase()}
                 </span>
                 <div className="min-w-0 leading-tight text-left">
-                  <p className="text-[11px] font-semibold text-slate-800 truncate">
+                  <p className="text-[11px] font-semibold text-white truncate">
                     {session.user.name}
                   </p>
-                  <p className="text-[10px] text-slate-500 truncate">
+                  <p className="text-[10px] text-emerald-100/90 truncate">
                     {session.user.role}
                   </p>
                 </div>
@@ -3518,7 +3518,7 @@ function App() {
                       }`}
                     >
                       <span className="flex items-center gap-2.5 min-w-0">
-                        <span className={activeNavTab === tab.id ? "text-teal-700" : "text-slate-400"}>
+                        <span className={activeNavTab === tab.id ? "text-emerald-700" : "text-emerald-200/90"}>
                           <NavIcon id={tab.id} />
                         </span>
                         <span className="truncate">{tab.label}</span>
@@ -3527,8 +3527,10 @@ function App() {
                         <span
                           className={`px-1.5 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
                             tab.id === "section-alerts"
-                              ? "bg-rose-50 text-rose-700 border border-rose-200"
-                              : "bg-slate-100 text-slate-600"
+                              ? "bg-rose-500 text-white border border-rose-400"
+                              : activeNavTab === tab.id
+                                ? "bg-emerald-100 text-emerald-800"
+                                : "bg-white/15 text-emerald-50"
                           }`}
                         >
                           {tab.badge}
@@ -3541,8 +3543,8 @@ function App() {
             </nav>
           </div>
 
-          <div className="hidden lg:flex items-center gap-2.5 shrink-0 border-t border-slate-200 bg-white px-4 py-3">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-slate-100 border border-slate-200 text-xs font-semibold text-slate-700">
+          <div className="hidden lg:flex items-center gap-2.5 shrink-0 border-t border-emerald-700/60 bg-emerald-950/35 px-4 py-3">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-100 border border-emerald-200 text-xs font-semibold text-emerald-900">
               {session.user.name
                 .split(" ")
                 .map((part) => part.charAt(0))
@@ -3551,10 +3553,10 @@ function App() {
                 .toUpperCase()}
             </div>
             <div className="min-w-0">
-              <p className="text-xs font-semibold text-slate-900 truncate">
+              <p className="text-xs font-semibold text-white truncate">
                 {session.user.name}
               </p>
-              <p className="text-[11px] text-slate-500 truncate">
+              <p className="text-[11px] text-emerald-200/90 truncate">
                 {session.user.role}
               </p>
             </div>
@@ -3950,7 +3952,7 @@ function App() {
             >
               {session.user.role}
             </span>
-            <span className="hidden sm:inline text-xs text-slate-500 truncate">
+            <span className="hidden sm:inline text-xs font-medium text-emerald-900/75 truncate">
               {roleMeta.accessLabel}
             </span>
           </div>
@@ -7855,17 +7857,17 @@ function App() {
             }}
             className="mobile-app-drawer flex h-full w-[min(86vw,340px)] flex-col bg-white shadow-xl"
           >
-            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5">
+            <div className="flex items-center justify-between border-b border-emerald-800 bg-gradient-to-r from-emerald-900 to-teal-800 px-4 py-3.5 text-white">
               <div>
-                <p className="text-sm font-bold text-slate-900">PharmaSense</p>
-                <p className="text-xs text-slate-500">
+                <p className="text-sm font-bold text-white">PharmaSense</p>
+                <p className="text-xs text-emerald-100">
                   {session.user.name} · {session.user.role}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setMobileDrawerOpen(false)}
-                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700"
+                className="rounded-lg border border-white/25 bg-white/15 px-3 py-1.5 text-xs font-semibold text-white hover:bg-white/25"
               >
                 Close
               </button>
