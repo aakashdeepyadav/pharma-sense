@@ -45,6 +45,11 @@ export const medicineSchema = z.object({
 
 export const medicineUpdateSchema = medicineSchema.partial();
 
+export const medicineScanLookupSchema = z.object({
+  code: z.string().trim().min(1, 'Scan a barcode or QR value').max(500),
+  hint: z.string().trim().max(200).optional(),
+});
+
 export const medicineQuerySchema = z.object({
   search: z.string().trim().max(150).optional(),
   barcode: z.string().trim().max(100).optional(),

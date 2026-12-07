@@ -1146,3 +1146,81 @@ test("allows Admin to load demo workspace and shows one-time RBAC credentials", 
   await expect(dialog.getByText("DemoPass!1234567")).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Copy credentials" })).toBeVisible();
 });
+
+test("identifies scanned barcode or QR code medicine details via scan-lookup and pre-fills Add medicine", async ({
+  page,
+}) => {
+  await mockDashboardApi(page, "Admin");
+  await page.route("**/api/v1/medicines/scan-lookup", async (route) => {
+    const body = route.request().postDataJSON() as { code: string; hint?: string };
+    expect(body.code).toContain("08901234567892");
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        success: true,
+        data: {
+          scannedCode: body.code,
+          parsed: {
+            rawCode: body.code,
+            format: "gs1_digital_link",
+            normalizedBarcode: "08901234567892",
+            batchNumber: "LOT88",
+            expiryDate: "2027-06-30",
+            serialNumber: null,
+            structuredFields: {},
+          },
+          inventoryMatch: null,
+          openFdaMatch: null,
+          aiLookup: {
+            configured: true,
+            model: "gpt-4o-mini",
+            status: "ok",
+            details: {
+              identified: true,
+              confidence: "high",
+              genericName: "Amoxicillin",
+              brandName: "Amoxil",
+              manufacturer: "GSK",
+              dosageForm: "500 mg capsule",
+              unit: "capsule",
+              suggestedCategory: "QA category",
+              therapeuticClass: "Penicillin antibiotic",
+              activeIngredients: ["Amoxicillin 500 mg"],
+              indications: ["Bacterial respiratory tract infections"],
+              usageNotes: "Take at evenly spaced intervals.",
+              warnings: ["Check for penicillin hypersensitivity."],
+              storageConditions: "Store below 25°C in a dry place.",
+              identificationBasis: "Identified from GS1 QR payload and reference database.",
+              disclaimer: "Reference information for inventory support only; verify physical packaging label before dispensing.",
+            },
+          },
+        },
+      }),
+    });
+  });
+
+  await signIn(page);
+  await page.getByRole("button", { name: /Scan Barcode/ }).click();
+
+  const scannerDialog = page.getByRole("dialog", { name: "Scan barcode or QR code" });
+  await expect(scannerDialog).toBeVisible();
+
+  await scannerDialog
+    .getByLabel("Barcode or QR code value")
+    .fill("https://id.gs1.org/01/08901234567892/10/LOT88/17/270630");
+  await scannerDialog.getByRole("button", { name: "Identify medicine" }).click();
+
+  await expect(scannerDialog.getByText("LOT88", { exact: true })).toBeVisible();
+  await expect(scannerDialog.getByText("2027-06-30")).toBeVisible();
+  await expect(scannerDialog.getByText("Amoxil · Amoxicillin")).toBeVisible();
+  await expect(scannerDialog.getByText("Penicillin antibiotic")).toBeVisible();
+  await expect(scannerDialog.getByText("Check for penicillin hypersensitivity.")).toBeVisible();
+
+  await scannerDialog.getByRole("button", { name: "Pre-fill Add Medicine" }).click();
+  const medicineDialog = page.getByRole("dialog", { name: "Add medicine" });
+  await expect(medicineDialog).toBeVisible();
+  await expect(medicineDialog.getByLabel("Generic name")).toHaveValue("Amoxicillin");
+  await expect(medicineDialog.getByLabel("Brand name")).toHaveValue("Amoxil");
+  await expect(medicineDialog.getByPlaceholder("Scan or enter a barcode")).toHaveValue("08901234567892");
+});

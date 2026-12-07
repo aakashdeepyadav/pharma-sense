@@ -354,6 +354,68 @@ type MfaFlow =
   | { stage: "setup"; challengeToken: string; secret: string; otpauthUrl: string }
   | { stage: "recovery"; session: Session; recoveryCodes: string[] };
 
+type MedicineScanLookupResult = {
+  scannedCode: string;
+  parsed: {
+    rawCode: string;
+    format: string;
+    normalizedBarcode: string | null;
+    batchNumber: string | null;
+    expiryDate: string | null;
+    serialNumber: string | null;
+    structuredFields: Record<string, string>;
+  };
+  inventoryMatch: {
+    id: number;
+    genericName: string;
+    brandName: string;
+    manufacturer: string | null;
+    dosageForm: string | null;
+    barcode: string | null;
+    unit: string;
+    reorderLevel: number;
+    active: boolean;
+    categoryId: number;
+    categoryName: string | null;
+    totalStock: number;
+    activeBatchCount: number;
+    nextExpiryDate: string | null;
+  } | null;
+  openFdaMatch: {
+    brandName: string | null;
+    genericName: string | null;
+    labelerName: string | null;
+    dosageForm: string | null;
+    productNdc: string | null;
+    activeIngredients: string[];
+    pharmClass: string[];
+  } | null;
+  aiLookup: {
+    configured: boolean;
+    model: string | null;
+    status: "ok" | "not_configured" | "error";
+    error?: string;
+    details: {
+      identified: boolean;
+      confidence: "high" | "medium" | "low";
+      genericName: string | null;
+      brandName: string | null;
+      manufacturer: string | null;
+      dosageForm: string | null;
+      unit: string | null;
+      suggestedCategory: string | null;
+      therapeuticClass: string | null;
+      activeIngredients: string[];
+      indications: string[];
+      usageNotes: string | null;
+      warnings: string[];
+      storageConditions: string | null;
+      identificationBasis: string;
+      disclaimer: string;
+    } | null;
+  };
+};
+
 function MfaQrCode({ value }: { value: string }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [error, setError] = useState("");
@@ -391,9 +453,11 @@ function MfaQrCode({ value }: { value: string }) {
 function BarcodeScanner({
   onDetected,
   onClose,
+  embedded = false,
 }: {
   onDetected: (value: string) => void;
   onClose: () => void;
+  embedded?: boolean;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const controlsRef = useRef<IScannerControls | null>(null);
@@ -442,15 +506,17 @@ function BarcodeScanner({
     };
   }, []);
 
-  return (
-    <div className="barcode-scanner-panel" role="dialog" aria-modal="true" aria-labelledby="barcode-scanner-title">
-      <div className="barcode-scanner-header">
-        <div>
-          <p className="auth-eyebrow">Medicine identification</p>
-          <h3 id="barcode-scanner-title">Scan barcode or QR code</h3>
+  const content = (
+    <>
+      {!embedded && (
+        <div className="barcode-scanner-header">
+          <div>
+            <p className="auth-eyebrow">Medicine identification</p>
+            <h3 id="barcode-scanner-title">Scan barcode or QR code</h3>
+          </div>
+          <button type="button" onClick={onClose} className="barcode-scanner-close">Close</button>
         </div>
-        <button type="button" onClick={onClose} className="barcode-scanner-close">Close</button>
-      </div>
+      )}
       <div className="barcode-scanner-viewport">
         <video ref={videoRef} muted playsInline autoPlay aria-label="Barcode scanner camera" />
         <span className="barcode-scanner-target" aria-hidden="true" />
@@ -459,15 +525,25 @@ function BarcodeScanner({
         <div className="barcode-scanner-error" role="alert">
           <strong>Camera unavailable</strong>
           <span>{error}</span>
-          <span>Allow camera access in your browser settings, or close this panel and enter the code manually.</span>
+          <span>Allow camera access in your browser settings, or enter the code manually below.</span>
         </div>
       ) : (
         <div className="barcode-scanner-help">
           <strong>How to scan</strong>
           <span>Hold the barcode or QR code inside the frame. Keep it steady and well lit.</span>
-          <span>After a successful scan, the value will be added automatically.</span>
+          <span>After a successful scan, PharmaSense identifies matching catalog and reference details.</span>
         </div>
       )}
+    </>
+  );
+
+  if (embedded) {
+    return <div className="space-y-3">{content}</div>;
+  }
+
+  return (
+    <div className="barcode-scanner-panel" role="dialog" aria-modal="true" aria-labelledby="barcode-scanner-title">
+      {content}
     </div>
   );
 }
@@ -1142,6 +1218,12 @@ function App() {
   const [supplierSearch, setSupplierSearch] = useState("");
   const [formOpen, setFormOpen] = useState(false);
   const [barcodeScannerOpen, setBarcodeScannerOpen] = useState(false);
+  const [scanLookupLoading, setScanLookupLoading] = useState(false);
+  const [scanLookupError, setScanLookupError] = useState("");
+  const [scanManualCode, setScanManualCode] = useState("");
+  const [scanHint, setScanHint] = useState("");
+  const [scanResult, setScanResult] = useState<MedicineScanLookupResult | null>(null);
+  const [formScanNotice, setFormScanNotice] = useState("");
   const [editingMedicine, setEditingMedicine] = useState<Medicine | null>(null);
   const medicineNameInputRef = useRef<HTMLInputElement>(null);
   const medicineReturnFocusRef = useRef<HTMLElement | null>(null);
@@ -1235,12 +1317,144 @@ function App() {
         topCatalogSearchRef.current?.select();
       } else if (key === "b" && session) {
         event.preventDefault();
+        setScanLookupError("");
+        setScanResult(null);
+        setScanManualCode("");
+        setScanHint("");
         setBarcodeScannerOpen(true);
       }
     };
     window.addEventListener("keydown", handleGlobalShortcuts);
     return () => window.removeEventListener("keydown", handleGlobalShortcuts);
   }, [session]);
+
+  const openBarcodeScanner = () => {
+    setScanLookupError("");
+    setScanResult(null);
+    setScanManualCode("");
+    setScanHint("");
+    setBarcodeScannerOpen(true);
+  };
+
+  const closeBarcodeScanner = () => {
+    setBarcodeScannerOpen(false);
+    setScanLookupError("");
+    setScanLookupLoading(false);
+  };
+
+  const requestScanLookup = async (code: string, hint?: string) => {
+    if (!session) return null;
+    const response = await apiFetch("/api/v1/medicines/scan-lookup", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+      },
+      body: JSON.stringify({
+        code: code.trim(),
+        ...(hint?.trim() ? { hint: hint.trim() } : {}),
+      }),
+    });
+    const payload = (await response.json()) as {
+      success?: boolean;
+      data?: MedicineScanLookupResult;
+      error?: string | ApiErrorPayload;
+    };
+    if (!response.ok || !payload.success || !payload.data) {
+      throw new Error(extractErrorMessage(payload, "Unable to identify scanned barcode or QR code."));
+    }
+    return payload.data;
+  };
+
+  const handleGlobalScanLookup = async (code: string, hint?: string) => {
+    const cleaned = code.trim();
+    if (!cleaned || scanLookupLoading) return;
+    setScanManualCode(cleaned);
+    setScanLookupLoading(true);
+    setScanLookupError("");
+    try {
+      const data = await requestScanLookup(cleaned, hint);
+      if (data) setScanResult(data);
+    } catch (requestError) {
+      setScanLookupError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to identify scanned barcode or QR code.",
+      );
+    } finally {
+      setScanLookupLoading(false);
+    }
+  };
+
+  const findCategoryIdByName = (suggestedCategory: string | null | undefined) => {
+    if (!suggestedCategory) return "";
+    const target = suggestedCategory.trim().toLowerCase();
+    const exact = categories.find((cat) => cat.name.trim().toLowerCase() === target);
+    if (exact) return String(exact.id);
+    const partial = categories.find(
+      (cat) =>
+        cat.name.toLowerCase().includes(target) || target.includes(cat.name.toLowerCase()),
+    );
+    return partial ? String(partial.id) : "";
+  };
+
+  const applyScanResultToNewMedicine = (result: MedicineScanLookupResult) => {
+    const details = result.aiLookup.details;
+    const fda = result.openFdaMatch;
+    const matchedCatId = findCategoryIdByName(details?.suggestedCategory);
+    setEditingMedicine(null);
+    setForm({
+      genericName: details?.genericName ?? fda?.genericName ?? "",
+      brandName: details?.brandName ?? fda?.brandName ?? "",
+      categoryId: matchedCatId || (categories[0] ? String(categories[0].id) : ""),
+      manufacturer: details?.manufacturer ?? fda?.labelerName ?? "",
+      dosageForm: details?.dosageForm ?? fda?.dosageForm ?? "",
+      barcode: result.parsed.normalizedBarcode ?? result.scannedCode,
+      active: true,
+      unit: details?.unit ?? "Tablet",
+      reorderLevel: "10",
+    });
+    setFormError("");
+    setFormScanNotice(
+      details?.identified
+        ? `Pre-filled details for ${details.genericName ?? details.brandName ?? "scanned medicine"} — verify packaging before saving.`
+        : "Scanned barcode added. Complete the remaining fields before saving.",
+    );
+    setBarcodeScannerOpen(false);
+    setFormOpen(true);
+  };
+
+  const handleFormScanDetected = async (rawValue: string) => {
+    setForm((current) => ({ ...current, barcode: rawValue }));
+    setBarcodeScannerOpen(false);
+    setFormScanNotice("Looking up scanned barcode details...");
+    try {
+      const result = await requestScanLookup(rawValue);
+      if (!result) return;
+      const details = result.aiLookup.details;
+      const fda = result.openFdaMatch;
+      const inv = result.inventoryMatch;
+      const suggestedCatId = findCategoryIdByName(details?.suggestedCategory ?? inv?.categoryName);
+      setForm((current) => ({
+        ...current,
+        barcode: result.parsed.normalizedBarcode ?? rawValue,
+        genericName: current.genericName || details?.genericName || fda?.genericName || inv?.genericName || "",
+        brandName: current.brandName || details?.brandName || fda?.brandName || inv?.brandName || "",
+        manufacturer: current.manufacturer || details?.manufacturer || fda?.labelerName || inv?.manufacturer || "",
+        dosageForm: current.dosageForm || details?.dosageForm || fda?.dosageForm || inv?.dosageForm || "",
+        unit: current.unit !== "Tablet" ? current.unit : details?.unit || inv?.unit || current.unit,
+        categoryId: current.categoryId || suggestedCatId || (categories[0] ? String(categories[0].id) : ""),
+      }));
+      if (details?.identified || fda || inv) {
+        const label = details?.genericName ?? fda?.genericName ?? inv?.genericName ?? rawValue;
+        setFormScanNotice(`Identified ${label} — review pre-filled fields before saving.`);
+      } else {
+        setFormScanNotice("Barcode captured. Enter medicine details manually if unknown.");
+      }
+    } catch {
+      setFormScanNotice("Barcode captured.");
+    }
+  };
 
   const navigateToSection = (sectionId: string) => {
     setActiveNavTab(sectionId);
@@ -1793,6 +2007,7 @@ function App() {
       reorderLevel: "0",
     });
     setFormError("");
+    setFormScanNotice("");
     setFormOpen(true);
   };
 
@@ -1814,6 +2029,7 @@ function App() {
       reorderLevel: String(medicine.reorderLevel),
     });
     setFormError("");
+    setFormScanNotice("");
     setFormOpen(true);
   };
 
@@ -3347,20 +3563,358 @@ function App() {
         <div className="dashboard-main">
       {barcodeScannerOpen && !formOpen && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4 sm:p-6"
+          className="fixed inset-0 z-50 bg-slate-900/40 mobile-sheet-modal flex items-center justify-center p-4 sm:p-6 overflow-y-auto"
           onClick={(e) => {
-            if (e.target === e.currentTarget) setBarcodeScannerOpen(false);
+            if (e.target === e.currentTarget) closeBarcodeScanner();
           }}
         >
-          <div className="w-full max-w-md rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-            <BarcodeScanner
-              onDetected={(value) => {
-                setMedicineSearch(value);
-                setBarcodeScannerOpen(false);
-                navigateToSection("section-medicines");
-              }}
-              onClose={() => setBarcodeScannerOpen(false)}
-            />
+          <div
+            className="barcode-scanner-panel w-full max-w-2xl my-auto max-h-[calc(100dvh-2rem)] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-xs space-y-4"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="barcode-scanner-title"
+          >
+            <div className="barcode-scanner-header">
+              <div>
+                <p className="auth-eyebrow">Medicine identification</p>
+                <h3 id="barcode-scanner-title">Scan barcode or QR code</h3>
+              </div>
+              <div className="flex items-center gap-2">
+                {scanResult && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setScanResult(null);
+                      setScanLookupError("");
+                    }}
+                    className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    Scan another
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={closeBarcodeScanner}
+                  className="barcode-scanner-close"
+                >
+                  Close
+                </button>
+              </div>
+            </div>
+
+            {!scanResult && (
+              <>
+                <BarcodeScanner
+                  embedded
+                  onDetected={(value) => {
+                    void handleGlobalScanLookup(value, scanHint);
+                  }}
+                  onClose={closeBarcodeScanner}
+                />
+
+                <form
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void handleGlobalScanLookup(scanManualCode, scanHint);
+                  }}
+                  className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5"
+                >
+                  <p className="text-xs font-semibold text-slate-700">
+                    Or enter / paste a barcode or QR payload manually
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <input
+                      value={scanManualCode}
+                      onChange={(event) => setScanManualCode(event.target.value)}
+                      placeholder="e.g. PS-DEMO-001, 0300090012345, or QR text"
+                      aria-label="Barcode or QR code value"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"
+                    />
+                    <input
+                      value={scanHint}
+                      onChange={(event) => setScanHint(event.target.value)}
+                      placeholder="Optional label hint (e.g. Paracetamol 500mg)"
+                      aria-label="Optional medicine hint"
+                      className="w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-800"
+                    />
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="submit"
+                      disabled={scanLookupLoading || !scanManualCode.trim()}
+                      className="rounded-lg bg-teal-700 px-4 py-2 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                    >
+                      {scanLookupLoading ? "Identifying..." : "Identify medicine"}
+                    </button>
+                  </div>
+                </form>
+              </>
+            )}
+
+            {scanLookupLoading && (
+              <p role="status" className="rounded-xl border border-teal-200 bg-teal-50 p-3 text-sm text-teal-800">
+                Looking up scanned code in PharmaSense catalog & OpenAI medicine reference...
+              </p>
+            )}
+
+            {scanLookupError && (
+              <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+                {scanLookupError}
+              </p>
+            )}
+
+            {scanResult && (
+              <div className="space-y-4">
+                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-xs font-mono text-slate-700 break-all">
+                      Scanned: {scanResult.scannedCode}
+                    </span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span className="rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-semibold uppercase text-slate-600">
+                        {scanResult.parsed.format.replace(/_/g, " ")}
+                      </span>
+                      {scanResult.aiLookup.details && (
+                        <span
+                          className={`rounded-md border px-2 py-0.5 text-[11px] font-semibold uppercase ${
+                            scanResult.aiLookup.details.confidence === "high"
+                              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+                              : scanResult.aiLookup.details.confidence === "medium"
+                                ? "border-amber-200 bg-amber-50 text-amber-700"
+                                : "border-slate-200 bg-white text-slate-600"
+                          }`}
+                        >
+                          {scanResult.aiLookup.details.confidence} confidence
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  {(scanResult.parsed.normalizedBarcode ||
+                    scanResult.parsed.batchNumber ||
+                    scanResult.parsed.expiryDate ||
+                    scanResult.parsed.serialNumber) && (
+                    <div className="flex flex-wrap gap-3 text-xs text-slate-600 pt-1">
+                      {scanResult.parsed.normalizedBarcode && (
+                        <span>
+                          Barcode/GTIN: <strong className="font-mono text-slate-800">{scanResult.parsed.normalizedBarcode}</strong>
+                        </span>
+                      )}
+                      {scanResult.parsed.batchNumber && (
+                        <span>
+                          Batch/Lot: <strong className="font-mono text-slate-800">{scanResult.parsed.batchNumber}</strong>
+                        </span>
+                      )}
+                      {scanResult.parsed.expiryDate && (
+                        <span>
+                          Expiry: <strong className="font-mono text-slate-800">{scanResult.parsed.expiryDate}</strong>
+                        </span>
+                      )}
+                      {scanResult.parsed.serialNumber && (
+                        <span>
+                          Serial: <strong className="font-mono text-slate-800">{scanResult.parsed.serialNumber}</strong>
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+
+                {scanResult.inventoryMatch ? (
+                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-4 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-emerald-800">
+                          In PharmaSense Catalog
+                        </p>
+                        <h4 className="text-base font-bold text-slate-900">
+                          {scanResult.inventoryMatch.brandName} ({scanResult.inventoryMatch.genericName})
+                        </h4>
+                      </div>
+                      <span className="rounded-lg bg-emerald-700 px-2.5 py-1 text-xs font-semibold text-white">
+                        Stock: {scanResult.inventoryMatch.totalStock} {scanResult.inventoryMatch.unit}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs text-slate-700 pt-1">
+                      <div>
+                        <span className="text-slate-500 block">Category</span>
+                        <strong>{scanResult.inventoryMatch.categoryName ?? "General"}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Dosage / form</span>
+                        <strong>{scanResult.inventoryMatch.dosageForm ?? "Standard"}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Active batches</span>
+                        <strong>{scanResult.inventoryMatch.activeBatchCount}</strong>
+                      </div>
+                      <div>
+                        <span className="text-slate-500 block">Next expiry</span>
+                        <strong>
+                          {scanResult.inventoryMatch.nextExpiryDate
+                            ? scanResult.inventoryMatch.nextExpiryDate.slice(0, 10)
+                            : "None"}
+                        </strong>
+                      </div>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="rounded-xl border border-slate-200 bg-white p-3 text-xs text-slate-600">
+                    Not currently in your local PharmaSense inventory catalog.
+                  </div>
+                )}
+
+                {scanResult.aiLookup.status === "not_configured" && (
+                  <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs text-amber-800">
+                    AI medicine details are unavailable locally because <code>OpenAPI_KEY</code> is not configured on this API instance.
+                  </p>
+                )}
+
+                {scanResult.aiLookup.status === "error" && (
+                  <p className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
+                    {scanResult.aiLookup.error ?? "OpenAI lookup failed for this scan."}
+                  </p>
+                )}
+
+                {scanResult.aiLookup.details && (
+                  <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <p className="text-[11px] font-semibold uppercase tracking-wider text-teal-700">
+                          AI Medicine Reference ({scanResult.aiLookup.model ?? "OpenAI"})
+                        </p>
+                        <h4 className="text-base font-bold text-slate-900">
+                          {scanResult.aiLookup.details.identified
+                            ? [scanResult.aiLookup.details.brandName, scanResult.aiLookup.details.genericName]
+                                .filter(Boolean)
+                                .join(" · ")
+                            : "Exact packaging match needs a label hint"}
+                        </h4>
+                      </div>
+                      {scanResult.aiLookup.details.therapeuticClass && (
+                        <span className="rounded-md bg-teal-50 border border-teal-200 px-2 py-0.5 text-xs font-medium text-teal-800">
+                          {scanResult.aiLookup.details.therapeuticClass}
+                        </span>
+                      )}
+                    </div>
+
+                    <p className="text-xs text-slate-600">
+                      {scanResult.aiLookup.details.identificationBasis}
+                    </p>
+
+                    {scanResult.aiLookup.details.identified ? (
+                      <div className="space-y-2.5 text-xs text-slate-700">
+                        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 rounded-lg bg-slate-50 p-2.5">
+                          <div>
+                            <span className="text-slate-500 block">Manufacturer</span>
+                            <strong>{scanResult.aiLookup.details.manufacturer ?? "See box label"}</strong>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 block">Dosage / form</span>
+                            <strong>{scanResult.aiLookup.details.dosageForm ?? "N/A"}</strong>
+                          </div>
+                          <div>
+                            <span className="text-slate-500 block">Suggested category</span>
+                            <strong>{scanResult.aiLookup.details.suggestedCategory ?? "General"}</strong>
+                          </div>
+                        </div>
+
+                        {scanResult.aiLookup.details.activeIngredients.length > 0 && (
+                          <div>
+                            <span className="font-semibold text-slate-800">Active ingredients: </span>
+                            {scanResult.aiLookup.details.activeIngredients.join(", ")}
+                          </div>
+                        )}
+
+                        {scanResult.aiLookup.details.indications.length > 0 && (
+                          <div>
+                            <span className="font-semibold text-slate-800">Common uses: </span>
+                            {scanResult.aiLookup.details.indications.join("; ")}
+                          </div>
+                        )}
+
+                        {scanResult.aiLookup.details.usageNotes && (
+                          <div>
+                            <span className="font-semibold text-slate-800">Administration & usage: </span>
+                            {scanResult.aiLookup.details.usageNotes}
+                          </div>
+                        )}
+
+                        {scanResult.aiLookup.details.storageConditions && (
+                          <div>
+                            <span className="font-semibold text-slate-800">Storage: </span>
+                            {scanResult.aiLookup.details.storageConditions}
+                          </div>
+                        )}
+
+                        {scanResult.aiLookup.details.warnings.length > 0 && (
+                          <div className="rounded-lg border border-amber-200 bg-amber-50 p-2.5 text-amber-900">
+                            <span className="font-semibold block mb-1">Key warnings:</span>
+                            <ul className="list-disc pl-4 space-y-0.5">
+                              {scanResult.aiLookup.details.warnings.map((warning) => (
+                                <li key={warning}>{warning}</li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                      </div>
+                    ) : (
+                      <form
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          void handleGlobalScanLookup(scanResult.scannedCode, scanHint);
+                        }}
+                        className="flex flex-col sm:flex-row gap-2 pt-1"
+                      >
+                        <input
+                          value={scanHint}
+                          onChange={(event) => setScanHint(event.target.value)}
+                          placeholder="Type printed brand/generic name from box..."
+                          aria-label="Packaging hint for AI identification"
+                          className="flex-1 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs text-slate-800"
+                        />
+                        <button
+                          type="submit"
+                          disabled={scanLookupLoading || !scanHint.trim()}
+                          className="rounded-lg bg-teal-700 px-3 py-1.5 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+                        >
+                          Identify with hint
+                        </button>
+                      </form>
+                    )}
+
+                    <p className="text-[11px] text-slate-500 border-t border-slate-100 pt-2">
+                      {scanResult.aiLookup.details.disclaimer}
+                    </p>
+                  </div>
+                )}
+
+                <div className="flex flex-wrap justify-end gap-2 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setMedicineSearch(
+                        scanResult.inventoryMatch?.barcode ??
+                          scanResult.parsed.normalizedBarcode ??
+                          scanResult.scannedCode,
+                      );
+                      closeBarcodeScanner();
+                      navigateToSection("section-medicines");
+                    }}
+                    className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                  >
+                    Filter in Catalog
+                  </button>
+                  {canWriteMedicines && !scanResult.inventoryMatch && (
+                    <button
+                      type="button"
+                      onClick={() => applyScanResultToNewMedicine(scanResult)}
+                      className="rounded-lg bg-teal-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-teal-800"
+                    >
+                      Pre-fill Add Medicine
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}
@@ -3406,7 +3960,7 @@ function App() {
             </div>
             <button
               type="button"
-              onClick={() => setBarcodeScannerOpen(true)}
+              onClick={openBarcodeScanner}
               aria-label="Scan Barcode"
               className="scan-code-button flex items-center gap-1.5 text-xs font-medium whitespace-nowrap"
               title="Scan Barcode (Cmd+B)"
@@ -3671,6 +4225,11 @@ function App() {
                 {formError}
               </p>
             )}
+            {formScanNotice && (
+              <p role="status" className="mb-4 rounded-xl border border-teal-200 bg-teal-50 p-3 text-xs text-teal-800">
+                {formScanNotice}
+              </p>
+            )}
             <p className="text-sm text-teal-700 font-medium mb-4">
               {
                 batches.find((batch) => String(batch.id) === stockForm.batchId)
@@ -3758,6 +4317,11 @@ function App() {
             {formError && (
               <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                 {formError}
+              </p>
+            )}
+            {formScanNotice && (
+              <p role="status" className="mb-4 rounded-xl border border-teal-200 bg-teal-50 p-3 text-xs text-teal-800">
+                {formScanNotice}
               </p>
             )}
             <label className="block text-sm font-medium text-slate-600">
@@ -3924,6 +4488,11 @@ function App() {
             {formError && (
               <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                 {formError}
+              </p>
+            )}
+            {formScanNotice && (
+              <p role="status" className="mb-4 rounded-xl border border-teal-200 bg-teal-50 p-3 text-xs text-teal-800">
+                {formScanNotice}
               </p>
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -4500,6 +5069,11 @@ function App() {
                 {formError}
               </p>
             )}
+            {formScanNotice && (
+              <p role="status" className="mb-4 rounded-xl border border-teal-200 bg-teal-50 p-3 text-xs text-teal-800">
+                {formScanNotice}
+              </p>
+            )}
             <label className="block text-sm font-medium text-slate-600 mb-4">
               Supplier name
               <input
@@ -4574,6 +5148,11 @@ function App() {
             {formError && (
               <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                 {formError}
+              </p>
+            )}
+            {formScanNotice && (
+              <p role="status" className="mb-4 rounded-xl border border-teal-200 bg-teal-50 p-3 text-xs text-teal-800">
+                {formScanNotice}
               </p>
             )}
             <label className="block text-sm font-medium text-slate-600 mb-4">
@@ -4680,6 +5259,11 @@ function App() {
             {formError && (
               <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
                 {formError}
+              </p>
+            )}
+            {formScanNotice && (
+              <p role="status" className="mb-4 rounded-xl border border-teal-200 bg-teal-50 p-3 text-xs text-teal-800">
+                {formScanNotice}
               </p>
             )}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -4806,8 +5390,7 @@ function App() {
             {barcodeScannerOpen && (
               <BarcodeScanner
                 onDetected={(value) => {
-                  setForm((current) => ({ ...current, barcode: value }));
-                  setBarcodeScannerOpen(false);
+                  void handleFormScanDetected(value);
                 }}
                 onClose={() => setBarcodeScannerOpen(false)}
               />
@@ -7197,7 +7780,7 @@ function App() {
         </button>
         <button
           type="button"
-          onClick={() => setBarcodeScannerOpen(true)}
+          onClick={openBarcodeScanner}
           className="mobile-bottom-tab text-teal-700"
         >
           <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
