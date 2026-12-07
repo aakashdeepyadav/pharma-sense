@@ -204,3 +204,8 @@ export const replenishmentDecisionSchema = z.object({
   decision: z.enum(['APPROVED', 'DISMISSED']),
   notes: z.string().trim().max(500).optional(),
 });
+
+export const demoSeedSchema = z.object({
+  confirm: z.literal(true),
+  includeRoleAccounts: z.boolean().default(true),
+});

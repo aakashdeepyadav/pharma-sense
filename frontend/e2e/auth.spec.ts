@@ -1065,3 +1065,84 @@ test("provides mobile bottom app bar and slide-over menu with zero horizontal ov
     expect(hasHorizontalOverflow).toBe(false);
   }
 });
+
+test("hides Load demo data action from Staff", async ({ page }) => {
+  await mockDashboardApi(page, "Staff");
+  await signIn(page);
+  await expect(page.getByRole("button", { name: "Load demo data" })).toHaveCount(0);
+});
+
+test("allows Admin to load demo workspace and shows one-time RBAC credentials", async ({
+  page,
+}) => {
+  await mockDashboardApi(page, "Admin");
+  await page.route("**/api/v1/admin/seed-demo", async (route) => {
+    const requestBody = route.request().postDataJSON() as {
+      confirm: boolean;
+      includeRoleAccounts: boolean;
+    };
+    expect(requestBody.confirm).toBe(true);
+    expect(requestBody.includeRoleAccounts).toBe(true);
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        success: true,
+        data: {
+          categoriesSeeded: 7,
+          suppliersSeeded: 5,
+          medicinesSeeded: 26,
+          batchesSeeded: 50,
+          transactionsCreated: 630,
+          alertsActive: 9,
+          demoAccounts: [
+            {
+              name: "Demo Pharmacist",
+              email: "pharmacist.demo@pharmasense.local",
+              role: "Pharmacist",
+              temporaryPassword: "DemoPass!1234567",
+              status: "created",
+            },
+            {
+              name: "Demo Inventory Manager",
+              email: "manager.demo@pharmasense.local",
+              role: "Inventory Manager",
+              temporaryPassword: "DemoPass!2345678",
+              status: "created",
+            },
+            {
+              name: "Demo Staff",
+              email: "staff.demo@pharmasense.local",
+              role: "Staff",
+              temporaryPassword: "DemoPass!3456789",
+              status: "created",
+            },
+            {
+              name: "Demo Management",
+              email: "management.demo@pharmasense.local",
+              role: "Management",
+              temporaryPassword: "DemoPass!4567890",
+              status: "created",
+            },
+          ],
+        },
+      }),
+    });
+  });
+
+  await signIn(page);
+  await page.getByRole("button", { name: "Load demo data" }).first().click();
+
+  const dialog = page.getByRole("dialog", { name: "Load demo workspace" });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole("button", { name: "Seed demo data" }).click();
+
+  await expect(
+    dialog.getByText(
+      "Demo workspace loaded: 26 medicines, 50 batches, 630 new movements, 9 alerts.",
+    ),
+  ).toBeVisible();
+  await expect(dialog.getByText("pharmacist.demo@pharmasense.local")).toBeVisible();
+  await expect(dialog.getByText("DemoPass!1234567")).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Copy credentials" })).toBeVisible();
+});

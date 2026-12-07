@@ -1187,6 +1187,27 @@ function App() {
   });
   const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
+  const [reloadCounter, setReloadCounter] = useState(0);
+  const [demoSeedOpen, setDemoSeedOpen] = useState(false);
+  const [demoSeedIncludeRoles, setDemoSeedIncludeRoles] = useState(true);
+  const [seedingDemo, setSeedingDemo] = useState(false);
+  const [demoSeedError, setDemoSeedError] = useState("");
+  const [demoCredentialsCopied, setDemoCredentialsCopied] = useState(false);
+  const [demoSeedResult, setDemoSeedResult] = useState<{
+    categoriesSeeded: number;
+    suppliersSeeded: number;
+    medicinesSeeded: number;
+    batchesSeeded: number;
+    transactionsCreated: number;
+    alertsActive: number;
+    demoAccounts: Array<{
+      name: string;
+      email: string;
+      role: string;
+      temporaryPassword: string | null;
+      status: "created" | "already_exists";
+    }>;
+  } | null>(null);
   const [activeNavTab, setActiveNavTab] = useState<string>("all");
   const topCatalogSearchRef = useRef<HTMLInputElement>(null);
   const sidebarNavRef = useRef<HTMLElement>(null);
@@ -1444,7 +1465,46 @@ function App() {
     };
 
     void loadInventory();
-  }, [session]);
+  }, [session, reloadCounter]);
+
+  const handleDemoSeed = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!session || session.user.role !== "Admin" || seedingDemo) return;
+    setSeedingDemo(true);
+    setDemoSeedError("");
+    setDemoCredentialsCopied(false);
+    try {
+      const response = await apiFetch("/api/v1/admin/seed-demo", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${session.token}`,
+        },
+        body: JSON.stringify({
+          confirm: true,
+          includeRoleAccounts: demoSeedIncludeRoles,
+        }),
+      });
+      const result = (await response.json()) as {
+        success?: boolean;
+        data?: NonNullable<typeof demoSeedResult>;
+        error?: string | ApiErrorPayload;
+      };
+      if (!response.ok || !result.success || !result.data) {
+        throw new Error(extractErrorMessage(result, "Unable to load demo data."));
+      }
+      setDemoSeedResult(result.data);
+      setReloadCounter((count) => count + 1);
+    } catch (requestError) {
+      setDemoSeedError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to load demo data.",
+      );
+    } finally {
+      setSeedingDemo(false);
+    }
+  };
 
   const handleLogin = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -3531,6 +3591,19 @@ function App() {
                   className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45"
                 >
                   Add user
+                </button>
+              )}
+              {canManageUsers && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDemoSeedError("");
+                    setDemoCredentialsCopied(false);
+                    setDemoSeedOpen(true);
+                  }}
+                  className="shrink-0 whitespace-nowrap rounded-lg border border-teal-200 bg-teal-50 px-3 py-1.5 text-xs font-semibold text-teal-800 transition hover:bg-teal-100"
+                >
+                  Load demo data
                 </button>
               )}
             </div>
@@ -6436,12 +6509,25 @@ function App() {
                     Manage account details and assigned roles.
                   </p>
                 </div>
-                <button
-                  onClick={openCreateUserForm}
-                  className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 shadow-xs disabled:cursor-not-allowed disabled:opacity-50"
-                >
-                  Add user
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDemoSeedError("");
+                      setDemoCredentialsCopied(false);
+                      setDemoSeedOpen(true);
+                    }}
+                    className="rounded-xl border border-teal-200 bg-teal-50 px-4 py-2 text-sm font-semibold text-teal-800 hover:bg-teal-100"
+                  >
+                    Load demo data
+                  </button>
+                  <button
+                    onClick={openCreateUserForm}
+                    className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 shadow-xs disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Add user
+                  </button>
+                </div>
               </div>
               {userActionNotice && (
                 <div
@@ -6938,6 +7024,152 @@ function App() {
           </div>
         </div>
       </div>
+
+      {demoSeedOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !seedingDemo) {
+              setDemoSeedOpen(false);
+            }
+          }}
+        >
+          <form
+            onSubmit={handleDemoSeed}
+            onKeyDown={(event) => {
+              if (event.key === "Escape" && !seedingDemo) {
+                event.preventDefault();
+                setDemoSeedOpen(false);
+              }
+            }}
+            aria-labelledby="demo-seed-title"
+            aria-modal="true"
+            role="dialog"
+            className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
+          >
+            <div className="mb-4 flex items-center justify-between border-b border-slate-200 pb-4">
+              <div>
+                <h2 id="demo-seed-title" className="text-xl font-bold text-slate-900">
+                  Load demo workspace
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Populate sample inventory, 45-day LightGBM demand history, alerts, and RBAC accounts for demonstrations.
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={seedingDemo}
+                onClick={() => setDemoSeedOpen(false)}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100"
+              >
+                Close
+              </button>
+            </div>
+
+            {demoSeedError && (
+              <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+                {demoSeedError}
+              </p>
+            )}
+
+            <div className="space-y-4">
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-xs text-slate-600 space-y-1.5">
+                <p className="font-semibold text-slate-800">What this seeds (idempotent — safe to re-run):</p>
+                <p>• 7 therapeutic categories, 5 demo suppliers, 26 medicines, and ~50 batches</p>
+                <p>• 45 days of stock OUT demand history to activate Demand Forecast, LightGBM ML, and Replenishment Queue</p>
+                <p>• Low-stock, out-of-stock, and expiring-soon alerts without modifying your Admin account</p>
+              </div>
+
+              <label className="flex items-start gap-3 rounded-xl border border-slate-200 bg-white p-3.5 text-sm text-slate-700">
+                <input
+                  type="checkbox"
+                  checked={demoSeedIncludeRoles}
+                  onChange={(event) => setDemoSeedIncludeRoles(event.target.checked)}
+                  className="mt-0.5 h-4 w-4 accent-teal-600"
+                />
+                <span>
+                  <span className="font-semibold text-slate-900">
+                    Create demo RBAC role accounts (Pharmacist, Inventory Manager, Staff, Management)
+                  </span>
+                  <span className="mt-1 block text-xs text-slate-500">
+                    Generates unique 16-character passwords shown once below so you can demonstrate every role live.
+                  </span>
+                </span>
+              </label>
+
+              {demoSeedResult && (
+                <div className="space-y-3 rounded-xl border border-emerald-200 bg-emerald-50/70 p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-semibold text-emerald-900">
+                      Demo workspace loaded: {demoSeedResult.medicinesSeeded} medicines, {demoSeedResult.batchesSeeded} batches, {demoSeedResult.transactionsCreated} new movements, {demoSeedResult.alertsActive} alerts.
+                    </p>
+                    {demoSeedResult.demoAccounts.some((account) => account.temporaryPassword) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const lines = demoSeedResult.demoAccounts
+                            .map((account) =>
+                              `${account.role}: ${account.email} | ${account.temporaryPassword ?? "(already existed — reset in User Management if needed)"}`,
+                            )
+                            .join("\n");
+                          void navigator.clipboard?.writeText(lines);
+                          setDemoCredentialsCopied(true);
+                        }}
+                        className="rounded-lg border border-emerald-300 bg-white px-3 py-1 text-xs font-semibold text-emerald-800 hover:bg-emerald-100"
+                      >
+                        {demoCredentialsCopied ? "Copied" : "Copy credentials"}
+                      </button>
+                    )}
+                  </div>
+
+                  {demoSeedResult.demoAccounts.length > 0 && (
+                    <div className="overflow-x-auto rounded-lg border border-emerald-200 bg-white">
+                      <table className="w-full text-left text-xs">
+                        <thead className="border-b border-slate-200 bg-slate-50 text-[11px] uppercase text-slate-500">
+                          <tr>
+                            <th className="px-3 py-2">Role</th>
+                            <th className="px-3 py-2">Email</th>
+                            <th className="px-3 py-2">Password (shown once)</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100">
+                          {demoSeedResult.demoAccounts.map((account) => (
+                            <tr key={account.email}>
+                              <td className="px-3 py-2 font-semibold text-slate-800">{account.role}</td>
+                              <td className="px-3 py-2 font-mono text-slate-700">{account.email}</td>
+                              <td className="px-3 py-2 font-mono text-teal-800">
+                                {account.temporaryPassword ?? "Already exists (unchanged)"}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            <div className="mt-6 flex justify-end gap-3 border-t border-slate-200 pt-4">
+              <button
+                type="button"
+                disabled={seedingDemo}
+                onClick={() => setDemoSeedOpen(false)}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                {demoSeedResult ? "Done" : "Cancel"}
+              </button>
+              <button
+                type="submit"
+                disabled={seedingDemo}
+                className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                {seedingDemo ? "Seeding demo data..." : demoSeedResult ? "Re-run demo seed" : "Seed demo data"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       <nav aria-label="Mobile quick navigation" className="mobile-bottom-nav lg:hidden">
         <button

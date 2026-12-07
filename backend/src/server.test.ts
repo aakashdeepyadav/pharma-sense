@@ -1327,4 +1327,118 @@ describe('PharmaSense API', () => {
       await prisma.user.delete({ where: { id: admin.id } });
     }
   });
+
+  it('POST /api/v1/admin/seed-demo is Admin-only, respects DISABLE_DEMO_SEED, and idempotently seeds demo data & RBAC accounts', async () => {
+    const admin = await createUserForRole('Admin');
+    const staff = await createUserForRole('Staff');
+    const adminToken = createAccessToken({ id: admin.id, role: 'Admin' });
+    const staffToken = createAccessToken({ id: staff.id, role: 'Staff' });
+    const previousDisable = process.env.DISABLE_DEMO_SEED;
+    const createdDemoEmails: string[] = [];
+
+    try {
+      const forbiddenResponse = await fetch(`${baseUrl}/api/v1/admin/seed-demo`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${staffToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ confirm: true, includeRoleAccounts: true }),
+      });
+      assert.equal(forbiddenResponse.status, 403);
+
+      process.env.DISABLE_DEMO_SEED = 'true';
+      const disabledResponse = await fetch(`${baseUrl}/api/v1/admin/seed-demo`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ confirm: true, includeRoleAccounts: true }),
+      });
+      assert.equal(disabledResponse.status, 403);
+      const disabledPayload = (await disabledResponse.json()) as { error: { code: string } };
+      assert.equal(disabledPayload.error.code, 'DEMO_SEED_DISABLED');
+      delete process.env.DISABLE_DEMO_SEED;
+
+      const unconfirmedResponse = await fetch(`${baseUrl}/api/v1/admin/seed-demo`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ includeRoleAccounts: true }),
+      });
+      assert.equal(unconfirmedResponse.status, 400);
+
+      const firstSeedResponse = await fetch(`${baseUrl}/api/v1/admin/seed-demo`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ confirm: true, includeRoleAccounts: true }),
+      });
+      assert.equal(firstSeedResponse.status, 200);
+      const firstSeedPayload = (await firstSeedResponse.json()) as {
+        success: boolean;
+        data: {
+          medicinesSeeded: number;
+          batchesSeeded: number;
+          demoAccounts: {
+            email: string;
+            role: string;
+            status: 'created' | 'already_exists';
+            temporaryPassword: string | null;
+          }[];
+        };
+      };
+      assert.equal(firstSeedPayload.success, true);
+      assert.ok(firstSeedPayload.data.medicinesSeeded >= 26);
+      assert.ok(firstSeedPayload.data.batchesSeeded >= 50);
+      assert.equal(firstSeedPayload.data.demoAccounts.length, 4);
+      for (const account of firstSeedPayload.data.demoAccounts) {
+        if (account.status === 'created') {
+          createdDemoEmails.push(account.email);
+          assert.ok(account.temporaryPassword && account.temporaryPassword.length >= 12);
+        }
+      }
+
+      const secondSeedResponse = await fetch(`${baseUrl}/api/v1/admin/seed-demo`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${adminToken}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ confirm: true, includeRoleAccounts: true }),
+      });
+      assert.equal(secondSeedResponse.status, 200);
+      const secondSeedPayload = (await secondSeedResponse.json()) as {
+        data: {
+          demoAccounts: {
+            email: string;
+            status: 'created' | 'already_exists';
+            temporaryPassword: string | null;
+          }[];
+        };
+      };
+      assert.equal(
+        secondSeedPayload.data.demoAccounts.every((account) => account.status === 'already_exists' && account.temporaryPassword === null),
+        true,
+      );
+
+      const auditEntry = await prisma.auditLog.findFirst({
+        where: { userId: admin.id, action: 'DEMO_DATA_SEEDED' },
+      });
+      assert.ok(auditEntry);
+    } finally {
+      if (previousDisable === undefined) delete process.env.DISABLE_DEMO_SEED;
+      else process.env.DISABLE_DEMO_SEED = previousDisable;
+      if (createdDemoEmails.length > 0) {
+        await prisma.user.deleteMany({ where: { email: { in: createdDemoEmails } } });
+      }
+      await prisma.auditLog.deleteMany({ where: { userId: { in: [admin.id, staff.id] } } });
+      await prisma.user.deleteMany({ where: { id: { in: [admin.id, staff.id] } } });
+    }
+  });
 });
