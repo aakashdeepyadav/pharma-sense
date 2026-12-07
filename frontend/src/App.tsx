@@ -1831,6 +1831,24 @@ function App() {
     });
     setFormError("");
     setUserFormOpen(true);
+    if (managedRoles.length === 0 && session?.user.role === "Admin") {
+      void fetchUserAdministration(session.token)
+        .then((administration) => {
+          setManagedUsers(administration.users);
+          setManagedRoles(administration.roles);
+          setUserForm((previous) => ({
+            ...previous,
+            roleId: previous.roleId || (administration.roles[0] ? String(administration.roles[0].id) : ""),
+          }));
+        })
+        .catch((requestError) => {
+          setFormError(
+            requestError instanceof Error
+              ? requestError.message
+              : "Unable to load user roles.",
+          );
+        });
+    }
   };
 
   const openEditUserForm = (user: ManagedUser) => {
@@ -3495,7 +3513,6 @@ function App() {
               {canManageUsers && (
                 <button
                   onClick={openCreateUserForm}
-                  disabled={managedRoles.length === 0}
                   aria-label="Add a new user"
                   className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45"
                 >
@@ -6407,7 +6424,6 @@ function App() {
                 </div>
                 <button
                   onClick={openCreateUserForm}
-                  disabled={managedRoles.length === 0}
                   className="rounded-xl bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 shadow-xs disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   Add user
