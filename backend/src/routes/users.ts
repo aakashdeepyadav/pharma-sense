@@ -3,7 +3,9 @@ import bcrypt from 'bcrypt';
 import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import prisma from '../lib/prisma';
-import { AuthenticatedRequest, requireRoles } from '../auth';
+import { AuthenticatedRequest, createAuthenticationChallenge, requireRoles } from '../auth';
+import { getFrontendBaseUrl, sendPasswordResetEmail, sendWelcomeUserEmail } from '../lib/email';
+import { sendApiError } from '../lib/api';
 import { userCreateSchema, userPasswordResetSchema, userUpdateSchema } from '../validation/schemas';
 
 const router = Router();
@@ -62,7 +64,7 @@ router.post('/', requireRoles('Admin'), async (req: AuthenticatedRequest, res: R
     }
 
     const passwordHash = await bcrypt.hash(result.data.password, 12);
-    const user = await prisma.$transaction(async (database) => {
+    const created = await prisma.$transaction(async (database) => {
       const createdUser = await database.user.create({
         data: {
           name: result.data.name,
@@ -70,7 +72,10 @@ router.post('/', requireRoles('Admin'), async (req: AuthenticatedRequest, res: R
           passwordHash,
           roleId: role.id,
         },
-        select: safeUserSelect,
+        select: {
+          ...safeUserSelect,
+          sessionVersion: true,
+        },
       });
       await database.auditLog.create({
         data: {
@@ -83,7 +88,41 @@ router.post('/', requireRoles('Admin'), async (req: AuthenticatedRequest, res: R
       });
       return createdUser;
     });
-    res.status(201).json({ success: true, data: user });
+
+    const { sessionVersion, ...user } = created;
+    const loginUrl = getFrontendBaseUrl(req.header('origin'));
+    const resetToken = createAuthenticationChallenge(
+      { id: user.id, sessionVersion },
+      'password-reset',
+      '24h',
+    );
+    const resetPasswordUrl = `${loginUrl}/?resetToken=${encodeURIComponent(resetToken)}`;
+    const emailDelivery = await sendWelcomeUserEmail({
+      name: user.name,
+      email: user.email,
+      roleName: role.name,
+      temporaryPassword: result.data.password,
+      loginUrl,
+      resetPasswordUrl,
+    });
+
+    if (!emailDelivery.skipped) {
+      await prisma.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          action: emailDelivery.sent ? 'USER_WELCOME_EMAIL_SENT' : 'USER_WELCOME_EMAIL_FAILED',
+          entity: 'User',
+          entityId: user.id,
+          details: JSON.stringify(
+            emailDelivery.sent
+              ? { email: user.email, role: role.name }
+              : { email: user.email, role: role.name, error: emailDelivery.error },
+          ),
+        },
+      }).catch(() => undefined);
+    }
+
+    res.status(201).json({ success: true, data: user, meta: { emailDelivery } });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       res.status(409).json({ success: false, error: 'A user with this email already exists' });
@@ -196,11 +235,14 @@ router.post('/:id/reset-password', requireRoles('Admin'), async (req: Authentica
 
   try {
     const passwordHash = await bcrypt.hash(result.data.password, 12);
-    const user = await prisma.$transaction(async (database) => {
+    const updated = await prisma.$transaction(async (database) => {
       const updatedUser = await database.user.update({
         where: { id },
         data: { passwordHash, sessionVersion: { increment: 1 } },
-        select: safeUserSelect,
+        select: {
+          ...safeUserSelect,
+          sessionVersion: true,
+        },
       });
       await database.auditLog.create({
         data: {
@@ -212,9 +254,108 @@ router.post('/:id/reset-password', requireRoles('Admin'), async (req: Authentica
       });
       return updatedUser;
     });
-    res.json({ success: true, data: user });
+    const { sessionVersion, ...user } = updated;
+    const loginUrl = getFrontendBaseUrl(req.header('origin'));
+    const resetToken = createAuthenticationChallenge(
+      { id: user.id, sessionVersion },
+      'password-reset',
+      '24h',
+    );
+    const resetPasswordUrl = `${loginUrl}/?resetToken=${encodeURIComponent(resetToken)}`;
+    const emailDelivery = user.active
+      ? await sendPasswordResetEmail({
+          name: user.name,
+          email: user.email,
+          loginUrl,
+          resetPasswordUrl,
+          temporaryPassword: result.data.password,
+        })
+      : { sent: false as const, skipped: true as const, reason: 'User account is inactive' };
+
+    if (!emailDelivery.skipped) {
+      await prisma.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          action: emailDelivery.sent ? 'USER_PASSWORD_RESET_EMAIL_SENT' : 'USER_PASSWORD_RESET_EMAIL_FAILED',
+          entity: 'User',
+          entityId: user.id,
+          details: JSON.stringify(
+            emailDelivery.sent
+              ? { email: user.email }
+              : { email: user.email, error: emailDelivery.error },
+          ),
+        },
+      }).catch(() => undefined);
+    }
+
+    res.json({ success: true, data: user, meta: { emailDelivery } });
   } catch {
     res.status(404).json({ success: false, error: 'User not found' });
+  }
+});
+
+router.post('/:id/send-reset-link', requireRoles('Admin'), async (req: AuthenticatedRequest, res: Response) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) {
+    res.status(400).json({ success: false, error: 'User id must be a positive integer' });
+    return;
+  }
+
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id },
+      select: { id: true, name: true, email: true, active: true, sessionVersion: true },
+    });
+    if (!user) {
+      res.status(404).json({ success: false, error: 'User not found' });
+      return;
+    }
+    if (!user.active) {
+      res.status(409).json({ success: false, error: 'Activate the user account before sending a password reset link' });
+      return;
+    }
+
+    const loginUrl = getFrontendBaseUrl(req.header('origin'));
+    const resetToken = createAuthenticationChallenge(
+      { id: user.id, sessionVersion: user.sessionVersion },
+      'password-reset',
+      '24h',
+    );
+    const resetPasswordUrl = `${loginUrl}/?resetToken=${encodeURIComponent(resetToken)}`;
+    const emailDelivery = await sendPasswordResetEmail({
+      name: user.name,
+      email: user.email,
+      loginUrl,
+      resetPasswordUrl,
+    });
+
+    if (emailDelivery.skipped) {
+      sendApiError(res, 503, 'EMAIL_NOT_CONFIGURED', emailDelivery.reason);
+      return;
+    }
+
+    await prisma.auditLog.create({
+      data: {
+        userId: req.user!.id,
+        action: emailDelivery.sent ? 'USER_PASSWORD_RESET_LINK_SENT' : 'USER_PASSWORD_RESET_EMAIL_FAILED',
+        entity: 'User',
+        entityId: user.id,
+        details: JSON.stringify(
+          emailDelivery.sent
+            ? { email: user.email }
+            : { email: user.email, error: emailDelivery.error },
+        ),
+      },
+    });
+
+    if (!emailDelivery.sent) {
+      sendApiError(res, 502, 'EMAIL_DELIVERY_FAILED', emailDelivery.error);
+      return;
+    }
+
+    res.json({ success: true, data: { email: user.email }, meta: { emailDelivery } });
+  } catch {
+    sendApiError(res, 500, 'SEND_RESET_LINK_FAILED', 'Unable to send password reset link');
   }
 });
 

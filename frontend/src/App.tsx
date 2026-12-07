@@ -1072,6 +1072,17 @@ function NavIcon({ id }: { id: string }) {
 
 function App() {
   const [session, setSession] = useState<Session | null>(readStoredSession);
+  const [resetToken, setResetToken] = useState<string | null>(() => {
+    const token = new URLSearchParams(window.location.search).get("resetToken")?.trim();
+    return token ? token : null;
+  });
+  const [resetPasswordForm, setResetPasswordForm] = useState({
+    newPassword: "",
+    confirmPassword: "",
+  });
+  const [forgotPasswordMode, setForgotPasswordMode] = useState(false);
+  const [forgotPasswordEmail, setForgotPasswordEmail] = useState("");
+  const [authNotice, setAuthNotice] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState("");
@@ -1136,6 +1147,11 @@ function App() {
   });
   const [userFormOpen, setUserFormOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<ManagedUser | null>(null);
+  const [showTemporaryPassword, setShowTemporaryPassword] = useState(false);
+  const [userActionNotice, setUserActionNotice] = useState<{
+    tone: "success" | "warning" | "error";
+    message: string;
+  } | null>(null);
   const [userForm, setUserForm] = useState<UserForm>({
     name: "",
     email: "",
@@ -1411,6 +1427,7 @@ function App() {
     event.preventDefault();
     setLoggingIn(true);
     setLoginError("");
+    setAuthNotice("");
 
     try {
       const response = await apiFetch("/api/v1/auth/login", {
@@ -1507,6 +1524,96 @@ function App() {
       setMfaCode("");
     } catch (requestError) {
       setLoginError(requestError instanceof Error ? requestError.message : "Unable to verify MFA.");
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
+  const clearResetToken = () => {
+    const nextUrl = new URL(window.location.href);
+    nextUrl.searchParams.delete("resetToken");
+    window.history.replaceState({}, "", `${nextUrl.pathname}${nextUrl.search}${nextUrl.hash}`);
+    setResetToken(null);
+    setResetPasswordForm({ newPassword: "", confirmPassword: "" });
+  };
+
+  const handlePasswordResetConfirm = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!resetToken) return;
+    if (resetPasswordForm.newPassword !== resetPasswordForm.confirmPassword) {
+      setLoginError("New passwords do not match.");
+      return;
+    }
+
+    setLoggingIn(true);
+    setLoginError("");
+    setAuthNotice("");
+    try {
+      const response = await apiFetch("/api/v1/auth/reset-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          token: resetToken,
+          newPassword: resetPasswordForm.newPassword,
+        }),
+      });
+      const result = (await response.json()) as {
+        success?: boolean;
+        data?: { passwordReset?: boolean; email?: string };
+        error?: string | ApiErrorPayload;
+      };
+      if (!response.ok || !result.success) {
+        throw new Error(extractErrorMessage(result, "Unable to reset password."));
+      }
+
+      localStorage.removeItem("pharmasense-session");
+      setSession(null);
+      setMfaFlow(null);
+      if (result.data?.email) setEmail(result.data.email);
+      setPassword("");
+      clearResetToken();
+      setAuthNotice("Password updated. Sign in with your email and new password.");
+    } catch (requestError) {
+      setLoginError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to reset password.",
+      );
+    } finally {
+      setLoggingIn(false);
+    }
+  };
+
+  const handleForgotPasswordSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setLoggingIn(true);
+    setLoginError("");
+    setAuthNotice("");
+    try {
+      const response = await apiFetch("/api/v1/auth/forgot-password", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: forgotPasswordEmail }),
+      });
+      const result = (await response.json()) as {
+        success?: boolean;
+        data?: { message?: string };
+        error?: string | ApiErrorPayload;
+      };
+      if (!response.ok || !result.success) {
+        throw new Error(extractErrorMessage(result, "Unable to request password reset."));
+      }
+      setForgotPasswordMode(false);
+      setAuthNotice(
+        result.data?.message
+          ?? "If an active account exists for that email address, a password reset link has been sent.",
+      );
+    } catch (requestError) {
+      setLoginError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to request password reset.",
+      );
     } finally {
       setLoggingIn(false);
     }
@@ -1693,6 +1800,7 @@ function App() {
 
   const openCreateUserForm = () => {
     setEditingUser(null);
+    setShowTemporaryPassword(false);
     setUserForm({
       name: "",
       email: "",
@@ -1706,6 +1814,7 @@ function App() {
 
   const openEditUserForm = (user: ManagedUser) => {
     setEditingUser(user);
+    setShowTemporaryPassword(false);
     setUserForm({
       name: user.name,
       email: user.email,
@@ -1717,12 +1826,22 @@ function App() {
     setUserFormOpen(true);
   };
 
+  const generateTemporaryPassword = () => {
+    const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*";
+    const bytes = new Uint8Array(16);
+    crypto.getRandomValues(bytes);
+    const generated = Array.from(bytes, (byte) => alphabet[byte % alphabet.length]).join("");
+    setUserForm((previous) => ({ ...previous, password: generated }));
+    setShowTemporaryPassword(true);
+  };
+
   const handleUserSave = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!session) return;
 
     setSaving(true);
     setFormError("");
+    setUserActionNotice(null);
     try {
       const endpoint = editingUser
         ? `/api/v1/users/${editingUser.id}`
@@ -1743,10 +1862,32 @@ function App() {
       });
       const result = (await response.json()) as {
         success?: boolean;
+        meta?: {
+          emailDelivery?: {
+            sent?: boolean;
+            skipped?: boolean;
+            reason?: string;
+            error?: string;
+          };
+        };
         error?: string | ApiErrorPayload;
       };
       if (!response.ok || !result.success) {
         throw new Error(extractErrorMessage(result, "Unable to save user."));
+      }
+
+      let emailNotice: { tone: "success" | "warning" | "error"; message: string } | null = null;
+      if (!editingUser && result.meta?.emailDelivery) {
+        const delivery = result.meta.emailDelivery;
+        emailNotice = delivery.sent
+          ? {
+              tone: "success",
+              message: `User created. Login credentials, role, temporary password, and a reset link were emailed to ${userForm.email}.`,
+            }
+          : {
+              tone: "warning",
+              message: `User created, but the credential email was not sent (${delivery.reason ?? delivery.error ?? "email unavailable"}).`,
+            };
       }
 
       if (editingUser && userForm.password.trim().length > 0) {
@@ -1763,6 +1904,14 @@ function App() {
         );
         const passwordResult = (await passwordResponse.json()) as {
           success?: boolean;
+          meta?: {
+            emailDelivery?: {
+              sent?: boolean;
+              skipped?: boolean;
+              reason?: string;
+              error?: string;
+            };
+          };
           error?: string | ApiErrorPayload;
         };
         if (!passwordResponse.ok || !passwordResult.success) {
@@ -1770,10 +1919,23 @@ function App() {
             extractErrorMessage(passwordResult, "Unable to reset password."),
           );
         }
+        const delivery = passwordResult.meta?.emailDelivery;
+        if (delivery) {
+          emailNotice = delivery.sent
+            ? {
+                tone: "success",
+                message: `Password updated and reset email sent to ${userForm.email}.`,
+              }
+            : {
+                tone: "warning",
+                message: `Password updated, but the email was not sent (${delivery.reason ?? delivery.error ?? "email unavailable"}).`,
+              };
+        }
       }
 
       await refreshUserAdministration();
       await refreshAuditLogs();
+      if (emailNotice) setUserActionNotice(emailNotice);
       setUserFormOpen(false);
       setEditingUser(null);
     } catch (requestError) {
@@ -1782,6 +1944,40 @@ function App() {
           ? requestError.message
           : "Unable to save user.",
       );
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleSendResetLink = async (user: ManagedUser) => {
+    if (!session) return;
+    setSaving(true);
+    setUserActionNotice(null);
+    try {
+      const response = await apiFetch(`/api/v1/users/${user.id}/send-reset-link`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.token}` },
+      });
+      const result = (await response.json()) as {
+        success?: boolean;
+        error?: string | ApiErrorPayload;
+      };
+      if (!response.ok || !result.success) {
+        throw new Error(extractErrorMessage(result, "Unable to send password reset link."));
+      }
+      await refreshAuditLogs();
+      setUserActionNotice({
+        tone: "success",
+        message: `Password reset link emailed to ${user.email}.`,
+      });
+    } catch (requestError) {
+      setUserActionNotice({
+        tone: "error",
+        message:
+          requestError instanceof Error
+            ? requestError.message
+            : "Unable to send password reset link.",
+      });
     } finally {
       setSaving(false);
     }
@@ -2536,7 +2732,7 @@ function App() {
     };
   }, [session, effectiveForecastMedicineId]);
 
-  if (!session) {
+  if (!session || resetToken) {
     return (
       <main className="auth-shell min-h-screen">
         <div className="auth-card">
@@ -2573,12 +2769,30 @@ function App() {
 
           <section className="auth-form-shell">
             <div className="mb-6">
-              <p className="auth-eyebrow">Sign in</p>
-              <h2 className="auth-heading mt-2">Welcome back</h2>
+              <p className="auth-eyebrow">
+                {resetToken ? "Password reset" : forgotPasswordMode ? "Account recovery" : "Sign in"}
+              </p>
+              <h2 className="auth-heading mt-2">
+                {resetToken
+                  ? "Set a new password"
+                  : forgotPasswordMode
+                    ? "Reset your password"
+                    : "Welcome back"}
+              </h2>
               <p className="auth-form-description mt-1">
-                Continue to your operational workspace.
+                {resetToken
+                  ? "Replace your temporary password with a new password (minimum 12 characters)."
+                  : forgotPasswordMode
+                    ? "Enter your account email to receive a 24-hour password reset link."
+                    : "Continue to your operational workspace."}
               </p>
             </div>
+
+            {authNotice && (
+              <p role="status" className="mb-4 rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800">
+                {authNotice}
+              </p>
+            )}
 
             {loginError && (
               <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
@@ -2586,7 +2800,85 @@ function App() {
               </p>
             )}
 
-            {mfaFlow?.stage === "recovery" ? (
+            {resetToken ? (
+              <form onSubmit={handlePasswordResetConfirm} className="space-y-4">
+                <label className="block text-sm font-medium text-slate-600" htmlFor="reset-new-password">
+                  New password
+                  <input
+                    id="reset-new-password"
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={12}
+                    maxLength={100}
+                    value={resetPasswordForm.newPassword}
+                    onChange={(event) =>
+                      setResetPasswordForm({ ...resetPasswordForm, newPassword: event.target.value })
+                    }
+                    className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-slate-800 shadow-sm outline-none transition focus:border-teal-400"
+                    required
+                  />
+                </label>
+                <label className="block text-sm font-medium text-slate-600" htmlFor="reset-confirm-password">
+                  Confirm new password
+                  <input
+                    id="reset-confirm-password"
+                    type="password"
+                    autoComplete="new-password"
+                    minLength={12}
+                    maxLength={100}
+                    value={resetPasswordForm.confirmPassword}
+                    onChange={(event) =>
+                      setResetPasswordForm({ ...resetPasswordForm, confirmPassword: event.target.value })
+                    }
+                    className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-slate-800 shadow-sm outline-none transition focus:border-teal-400"
+                    required
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={loggingIn}
+                  className="w-full rounded-xl bg-teal-600 px-4 py-3 text-base font-semibold text-white shadow-sm transition hover:bg-teal-500 disabled:cursor-not-allowed disabled:opacity-70"
+                >
+                  {loggingIn ? "Updating password..." : "Update password"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { clearResetToken(); setLoginError(""); }}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  Back to sign in
+                </button>
+              </form>
+            ) : forgotPasswordMode ? (
+              <form onSubmit={handleForgotPasswordSubmit} className="space-y-4">
+                <label className="block text-sm font-medium text-slate-600" htmlFor="forgot-email">
+                  Email address
+                  <input
+                    id="forgot-email"
+                    type="email"
+                    autoComplete="username"
+                    value={forgotPasswordEmail}
+                    onChange={(event) => setForgotPasswordEmail(event.target.value)}
+                    className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-slate-800 shadow-sm outline-none transition focus:border-teal-400"
+                    required
+                  />
+                </label>
+                <button
+                  type="submit"
+                  disabled={loggingIn}
+                  className="w-full rounded-xl bg-teal-600 px-4 py-3 text-base font-semibold text-white shadow-sm transition hover:bg-teal-500 disabled:cursor-not-allowed disabled:opacity-70"
+                >
+                  {loggingIn ? "Sending reset link..." : "Send password reset link"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => { setForgotPasswordMode(false); setLoginError(""); }}
+                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  Back to sign in
+                </button>
+              </form>
+            ) : mfaFlow?.stage === "recovery" ? (
               <div className="space-y-4">
                 <h3 className="text-lg font-semibold text-slate-900">Save your recovery codes</h3>
                 <p className="text-sm text-slate-600">Each code works once if you lose access to your authenticator. Store these somewhere private; they will not be shown again.</p>
@@ -2634,6 +2926,20 @@ function App() {
                   <input id="password" type="password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} className="mt-2 w-full rounded-xl border border-slate-200 bg-white px-3 py-3 text-slate-800 shadow-sm outline-none transition focus:border-teal-400" required />
                 </label>
                 <button type="submit" disabled={loggingIn} className="w-full rounded-xl bg-teal-600 px-4 py-3 text-base font-semibold text-white shadow-sm transition hover:bg-teal-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-400 disabled:cursor-not-allowed disabled:opacity-70">{loggingIn ? "Signing in..." : "Sign in to dashboard"}</button>
+                <div className="text-right">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setForgotPasswordEmail(email);
+                      setForgotPasswordMode(true);
+                      setLoginError("");
+                      setAuthNotice("");
+                    }}
+                    className="text-sm font-medium text-teal-700 hover:text-teal-800 hover:underline"
+                  >
+                    Forgot password?
+                  </button>
+                </div>
               </form>
             )}
           </section>
@@ -3776,12 +4082,33 @@ function App() {
                   )}
                 </div>
               )}
-              <label className="block text-sm font-medium text-slate-600">
-                {editingUser
-                  ? "Reset password (optional)"
-                  : "Temporary password"}
+              <div className="block text-sm font-medium text-slate-600">
+                <div className="flex items-center justify-between gap-2">
+                  <label htmlFor="user-temp-password">
+                    {editingUser
+                      ? "Reset password (optional)"
+                      : "Temporary password"}
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowTemporaryPassword((current) => !current)}
+                      className="text-xs font-semibold text-slate-600 hover:text-slate-900"
+                    >
+                      {showTemporaryPassword ? "Hide" : "Show"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={generateTemporaryPassword}
+                      className="rounded-md border border-teal-200 bg-teal-50 px-2 py-0.5 text-xs font-semibold text-teal-700 hover:bg-teal-100"
+                    >
+                      Generate
+                    </button>
+                  </div>
+                </div>
                 <input
-                  type="password"
+                  id="user-temp-password"
+                  type={showTemporaryPassword ? "text" : "password"}
                   value={userForm.password}
                   onChange={(event) =>
                     setUserForm({ ...userForm, password: event.target.value })
@@ -3794,10 +4121,10 @@ function App() {
                 />
                 <span className="mt-1 block text-xs font-normal text-slate-500">
                   {editingUser
-                    ? "Leave blank to keep the current password."
-                    : "Use at least 12 characters."}
+                    ? "Leave blank to keep the current password. Setting a password emails the user."
+                    : "Use at least 12 characters. Login details and a reset link will be emailed."}
                 </span>
-              </label>
+              </div>
             </div>
             <div className="mt-6 flex justify-end gap-3 border-t border-slate-200 pt-4">
               <button
@@ -6065,6 +6392,27 @@ function App() {
                   Add user
                 </button>
               </div>
+              {userActionNotice && (
+                <div
+                  role="status"
+                  className={`mx-6 mt-4 flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm ${
+                    userActionNotice.tone === "success"
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                      : userActionNotice.tone === "warning"
+                        ? "border-amber-200 bg-amber-50 text-amber-800"
+                        : "border-rose-200 bg-rose-50 text-rose-700"
+                  }`}
+                >
+                  <span>{userActionNotice.message}</span>
+                  <button
+                    type="button"
+                    onClick={() => setUserActionNotice(null)}
+                    className="text-xs font-semibold underline"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              )}
               <div className="overflow-x-auto overflow-y-auto max-h-[340px]">
                 <table className="w-full text-left">
                   <thead className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wider text-slate-500">
@@ -6109,7 +6457,15 @@ function App() {
                               {user.active ? "Active" : "Deactivated"}
                             </span>
                           </td>
-                          <td className="px-6 py-4 text-right">
+                          <td className="px-6 py-4 text-right space-x-3">
+                            <button
+                              type="button"
+                              disabled={!user.active || saving}
+                              onClick={() => void handleSendResetLink(user)}
+                              className="text-xs font-semibold text-slate-600 hover:text-teal-700 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              Send reset link
+                            </button>
                             <button
                               onClick={() => openEditUserForm(user)}
                               className="font-medium text-teal-700 hover:text-teal-700"

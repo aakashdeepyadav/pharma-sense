@@ -91,6 +91,15 @@ export const passwordChangeSchema = z.object({
   newPassword: z.string().min(12).max(100),
 });
 
+export const forgotPasswordSchema = z.object({
+  email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()),
+});
+
+export const passwordResetConfirmSchema = z.object({
+  token: z.string().min(1),
+  newPassword: z.string().min(12).max(100),
+});
+
 export const profileUpdateSchema = z.object({
   name: z.string().trim().min(1).max(150).optional(),
   email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()).optional(),
