@@ -7,7 +7,7 @@ The frontend is a React, TypeScript, and Vite dashboard for pharmacy inventory o
 ### Section-Based Workspace Navigation
 - **Fixed Desktop Sidebar / Sticky Mobile Tab Rail (`Workspace navigation`):** Switches directly between `Workspace → Overview` (`all`), `01 · Operations` (`Alerts`, `Replenishment Queue`), `02 · Intelligence` (`Demand Forecast`, `ML & Analytics`), `03 · Catalog` (`Formulary Catalog`), and `04 · Ledger & Admin` (`Categories`, `Suppliers`, `Purchase Orders`, `Batches & Expiry`, `Stock Movements`, `Audit Trail`, `User Management`).
 - **Inline Breadcrumbs & Shortcuts:** Sub-sections render a `← Overview / <Section>` breadcrumb. Use `Cmd/Ctrl+K` to jump to top catalog search (`Formulary Catalog`) and `Cmd/Ctrl+B` (or **Scan Barcode**) to launch the `@zxing/browser` camera/manual scanner.
-- **Role-Scoped Presentation:** Supports `Admin`, `Pharmacist`, `Inventory Manager`, `Staff`, and read-only `Management` accounts (enforced authoritatively on the API). Admins manage users and roles under **04 · Ledger & Admin → User Management**; authorized roles search and export CSV audit records under **Audit Trail**. Signed-in users can change passwords and manage account details from the top header.
+- **Role-Scoped Presentation:** Supports `Admin`, `Pharmacist`, `Inventory Manager`, `Staff`, and read-only `Management` accounts (enforced authoritatively on the API). Admins manage users and roles under **04 · Ledger & Admin → User Management** (with temporary password generation, Show/Hide toggle, automated credential emails, and **Send reset link** actions); authorized roles search and export CSV audit records under **Audit Trail**. Signed-in users can change passwords and manage account details from the top header, and unauthenticated users can reset temporary/forgotten passwords via `/?resetToken=...` or **Forgot password?**.
 
 ### Built-In Analytics Bars, Diagrams & Charts
 All charts are rendered with lightweight, dependency-free SVG components (`DonutRing` and `ForecastTrajectoryChart`) backed by live API responses:
@@ -44,7 +44,7 @@ npx playwright install chromium
 npm run test:e2e
 ```
 
-- **Mocked Browser Suite (`frontend/e2e/auth.spec.ts`, 19 specs):** Verifies authentication error states, TOTP MFA enrollment/challenge flows, role-scoped action visibility (`Admin`, `Pharmacist`, `Inventory Manager`, `Staff`, `Management`), LightGBM next-day & horizon forecasts, keyboard-accessible dialog focus trapping, `320px`/`768px` narrow-screen responsiveness with zero horizontal overflow, and full sidebar section navigation.
+- **Mocked Browser Suite (`frontend/e2e/auth.spec.ts`, 20 specs):** Verifies authentication error states, `/?resetToken=...` temporary password reset & **Forgot password?** flows, TOTP MFA enrollment/challenge flows, role-scoped action visibility (`Admin`, `Pharmacist`, `Inventory Manager`, `Staff`, `Management`), LightGBM next-day & horizon forecasts, keyboard-accessible dialog focus trapping, `320px`/`768px` narrow-screen responsiveness with zero horizontal overflow, and full sidebar section navigation.
 - **Live PostgreSQL Workflow (`frontend/e2e-live/inventory-workflow.spec.ts`):** Uses a disposable database (`E2E_DATABASE_URL`) and exercises end-to-end API flows across medicines, purchase receiving, batch adjustments, alerts, and audit logging.
 
 ```powershell

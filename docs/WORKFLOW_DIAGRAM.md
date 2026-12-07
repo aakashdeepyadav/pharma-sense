@@ -9,25 +9,27 @@ flowchart TD
         B[Pharmacist]
         C[Inventory Manager]
         D[Staff]
+        E[Management]
     end
 
     subgraph F[Frontend Layer]
-        F1[React + Vite Dashboard]
-        F2[Medicine Management]
+        F1[React + Vite Clinical Ledger UI]
+        F2[Medicine & Barcode Scanner]
         F3[Supplier & Batch Management]
         F4[Purchase & Stock Workflow]
-        F5[Alerts & Reports]
+        F5[Alerts, SVG Analytics & Reports]
         F6[Replenishment Review UI]
+        F7[MFA & Reset Password Flows]
     end
 
     subgraph BAK[Backend Layer]
-        B1[Express API]
-        B2[JWT Authentication]
+        B1[Express 5 API]
+        B2[JWT, TOTP MFA & Reset Tokens]
         B3[Role-based Authorization]
         B4[Inventory Routes]
-        B5[Reports Routes]
+        B5[Reports & LightGBM Routes]
         B6[Audit & Decision Logs]
-        B7[Health Endpoint]
+        B7[Health & SendCorex Email Service]
     end
 
     subgraph DATA[Data Layer]
@@ -77,18 +79,21 @@ flowchart TD
     B --> F1
     C --> F1
     D --> F1
+    E --> F1
 
     F1 --> F2
     F1 --> F3
     F1 --> F4
     F1 --> F5
     F1 --> F6
+    F1 --> F7
 
     F2 --> B1
     F3 --> B1
     F4 --> B1
     F5 --> B1
     F6 --> B1
+    F7 --> B1
 
     B1 --> B2
     B2 --> B3
@@ -147,8 +152,8 @@ flowchart TD
     classDef ml fill:#e2e8f0,stroke:#475569,color:#0f172a,stroke-width:1px;
     classDef safe fill:#fce7f3,stroke:#db2777,color:#0f172a,stroke-width:1px;
 
-    class A,B,C,D role;
-    class F1,F2,F3,F4,F5,F6 frontend;
+    class A,B,C,D,E role;
+    class F1,F2,F3,F4,F5,F6,F7 frontend;
     class B1,B2,B3,B4,B5,B6,B7 backend;
     class D1,D2,D3,D4,D5,D6,D7 data;
     class O1,O2,O3,O4,O5,O6,O7,O8 ops;

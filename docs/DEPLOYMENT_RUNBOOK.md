@@ -20,7 +20,7 @@ need a server runtime.
 ## Zero-cost deployment
 
 1. Create a free PostgreSQL database on Neon or Supabase. Copy its pooled or
-   direct connection string as `DATABASE_URL`; never commit it.
+   direct connection string as `DATABASE_URL`; never commit it. (For Supabase, use the **Session pooler** or **Direct** connection on port `5432` for `npx prisma migrate deploy` and seeding.)
 2. Create a free Render web service from the repository. Set the root
    directory to `backend`, build command to
    `npm ci --include=dev && npx prisma generate && npm run build`, and start command to
@@ -37,6 +37,9 @@ need a server runtime.
    REQUIRE_PRIVILEGED_MFA=true
    FRONTEND_URLS=https://<your-pages-domain>
    TRUST_PROXY_HOPS=1
+   CorexAPI=<sendcorex-api-key>
+   EMAIL_FROM=noreply@pharmasense.tech
+   EMAIL_SENDER_NAME=PharmaSense
    ```
 
    Generate secrets locally, for example:
@@ -76,7 +79,7 @@ artifact before deploying the API.
 ## Paid deployment option: Vercel frontend + Render API/database
 
 1. Push this repository to a Git provider connected to Render and Vercel. Create a Render Blueprint from `render.yaml` on the intended branch and review the paid API/database plans before approving resource creation. Keep the API and database in Singapore so the API can use the database's private connection.
-2. During initial Blueprint creation, set `FRONTEND_URLS` to the production frontend origin(s) (for example, `https://example.com,https://www.example.com`) and set `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_EMAIL`, and a unique `BOOTSTRAP_ADMIN_PASSWORD` of at least 16 characters. The one-time deploy hook creates the first administrator and application roles; it does not seed demo inventory.
+2. During initial Blueprint creation, set `FRONTEND_URLS` to the production frontend origin(s) (for example, `https://example.com,https://www.example.com`), set `CorexAPI` in Render's environment to enable SendCorex onboarding and password-reset emails (`noreply@pharmasense.tech`), and set `BOOTSTRAP_ADMIN_NAME`, `BOOTSTRAP_ADMIN_EMAIL`, and a unique `BOOTSTRAP_ADMIN_PASSWORD` of at least 16 characters. The one-time deploy hook creates the first administrator and application roles; it does not seed demo inventory.
 3. Wait for Render to run migrations and bootstrap the admin. Confirm `https://pharmasense-api-mtei.onrender.com/health` returns healthy. Keep `JWT_SECRET` and `MFA_ENCRYPTION_KEY` stable; replacing them invalidates sessions or makes stored MFA secrets unreadable.
 4. In Vercel, import this repository as a project and set **Root Directory** to `frontend`. Vercel detects Vite; use `npm run build` and `dist` if it asks for build settings. Set `VITE_API_URL=https://pharmasense-api-mtei.onrender.com` for Production. `frontend/vercel.json` applies the matching API origin in its CSP and caches hashed assets for one year. Redeploy after setting environment variables.
 5. Add the domain and `www` alias under the Vercel project's **Settings → Domains**. Apply the DNS records Vercel displays at your registrar. If using a different frontend domain, change Render's `FRONTEND_URLS`; if using a custom API hostname, also update `VITE_API_URL` and `connect-src` in `frontend/vercel.json`, then redeploy both services.

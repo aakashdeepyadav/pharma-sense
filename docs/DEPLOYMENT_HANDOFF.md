@@ -51,12 +51,12 @@ complete daily dates from 2024-01-01 through 2026-09-30.
 Result:
 
 - data source: operational
-- model: LightGBM baseline
-- rolling-validation MAE: 0.750
-- final holdout MAE: 0.748
-- final holdout RMSE: 1.344
-- seven-day moving-average baseline MAE: 1.834
-- naive baseline MAE: 2.001
+- model: `lightgbm_l1_tuned` (23 aligned features)
+- rolling-validation MAE: 0.408
+- final holdout MAE: 0.394
+- final holdout RMSE: 1.011
+- seven-day moving-average baseline MAE: 1.709
+- naive baseline MAE: 1.068
 - stockout-censored rows: 0
 
 ### Frontend build
@@ -101,22 +101,13 @@ Results:
 These results predate the verification below. The old PostgreSQL connection
 failure is no longer the current database status.
 
-### Current project verification (2026-10-21)
+### Current project verification (2026-12-07)
 
-- Backend build and schema validation passed; all 46 backend tests passed.
-- Frontend lint and production build passed; all 15 mocked Playwright tests
-  passed.
-- The live browser workflow passed with 1 workflow against a separately named
-  disposable PostgreSQL database; the temporary database was removed after the
-  run.
-- Backend and frontend production dependency audits reported 0 vulnerabilities.
-- Database quality passed with 0 errors and 0 warnings after the demo seed
-  expiry was corrected; stock reconciliation
-  reported 0 discrepancies and 0 unsupported movements. Both checks were
-  read-only (`modifiedData: false`).
-- A read-only browser smoke test against the running local app passed
-  administrator sign-in and dashboard loading, with no API failures or console
-  warnings; all 290 stock transaction rows were unique across paginated pages.
+- Backend build passed; all **53 / 53** backend tests passed (including SendCorex onboarding/reset-link email coverage and MFA integration).
+- Frontend lint (`0` warnings/errors) and production build passed; all **20 / 20** mocked Playwright tests passed (including `/?resetToken=...` and Forgot password? flows).
+- Python readiness check and **6 / 6** Python unit tests passed (`baseline_ready: true`, `production_ready: false`).
+- Database quality passed with `0` errors (`9` expected `EXPIRED_BATCH_HAS_STOCK` warnings on aged local demo batches); stock reconciliation reported `0` discrepancies and `0` unsupported movements (`modifiedData: false`).
+- Earlier 2026-10-21 checks also verified 1 live browser workflow against a disposable isolated PostgreSQL database, 0 production dependency audit vulnerabilities, and read-only local browser smoke (`290` unique stock transaction rows).
 
 ## Operational interpretation
 
