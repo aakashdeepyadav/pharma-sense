@@ -12,7 +12,13 @@ import {
   revokeAccessToken,
 } from '../auth';
 import { sendApiError } from '../lib/api';
-import { passwordChangeSchema, profileUpdateSchema } from '../validation/schemas';
+import {
+  forgotPasswordSchema,
+  passwordChangeSchema,
+  passwordResetConfirmSchema,
+  profileUpdateSchema,
+} from '../validation/schemas';
+import { getFrontendBaseUrl, isEmailConfigured, sendPasswordResetEmail } from '../lib/email';
 import {
   createTotpUri,
   decryptMfaSecret,
@@ -40,6 +46,18 @@ function positiveIntegerSetting(name: string, fallback: number) {
 const LOGIN_WINDOW_MS = positiveIntegerSetting('LOGIN_RATE_LIMIT_WINDOW_MS', 15 * 60 * 1000);
 const LOGIN_ATTEMPT_LIMIT = positiveIntegerSetting('LOGIN_RATE_LIMIT_MAX_ATTEMPTS', 10);
 const mfaAttempts = new Map<string, { count: number; windowStartedAt: number }>();
+const resetAttempts = new Map<string, { count: number; windowStartedAt: number }>();
+function allowResetAttempt(address: string) {
+  const now = Date.now();
+  const previous = resetAttempts.get(address);
+  const current = previous && now - previous.windowStartedAt < LOGIN_WINDOW_MS
+    ? previous
+    : { count: 0, windowStartedAt: now };
+  if (current.count >= LOGIN_ATTEMPT_LIMIT) return false;
+  current.count += 1;
+  resetAttempts.set(address, current);
+  return true;
+}
 function allowMfaAttempt(userId: number) {
   const key = String(userId);
   const now = Date.now();
@@ -389,6 +407,134 @@ router.post('/change-password', requireAuth, async (req: AuthenticatedRequest, r
     res.json({ success: true, data: { passwordChanged: true } });
   } catch {
     sendApiError(res, 503, 'PASSWORD_CHANGE_FAILED', 'Unable to change password');
+  }
+});
+
+router.post('/forgot-password', async (req: Request, res: Response) => {
+  const address = req.ip ?? 'unknown';
+  if (!allowResetAttempt(`forgot:${address}`)) {
+    res.status(429).json({ success: false, error: 'Too many password reset requests. Try again later.' });
+    return;
+  }
+
+  const parsed = forgotPasswordSchema.safeParse(req.body);
+  if (!parsed.success) {
+    sendApiError(res, 400, 'VALIDATION_ERROR', 'Enter a valid email address', parsed.error.issues);
+    return;
+  }
+
+  try {
+    const user = await prisma.user.findUnique({
+      where: { email: parsed.data.email },
+      select: { id: true, name: true, email: true, active: true, sessionVersion: true },
+    });
+
+    if (user && user.active && isEmailConfigured()) {
+      const resetToken = createAuthenticationChallenge(
+        { id: user.id, sessionVersion: user.sessionVersion },
+        'password-reset',
+        '24h',
+      );
+      const loginUrl = getFrontendBaseUrl(req.header('origin'));
+      const resetPasswordUrl = `${loginUrl}/?resetToken=${encodeURIComponent(resetToken)}`;
+      const emailResult = await sendPasswordResetEmail({
+        name: user.name,
+        email: user.email,
+        loginUrl,
+        resetPasswordUrl,
+      });
+      await prisma.auditLog.create({
+        data: {
+          userId: user.id,
+          action: emailResult.sent ? 'AUTH_PASSWORD_RESET_REQUESTED' : 'AUTH_PASSWORD_RESET_EMAIL_FAILED',
+          entity: 'User',
+          entityId: user.id,
+          details: JSON.stringify(
+            emailResult.sent
+              ? { email: user.email }
+              : { email: user.email, error: 'error' in emailResult ? emailResult.error : 'skipped' },
+          ),
+        },
+      });
+    }
+
+    res.json({
+      success: true,
+      data: {
+        message: 'If an active account exists for that email address, a password reset link has been sent.',
+      },
+    });
+  } catch {
+    sendApiError(res, 500, 'FORGOT_PASSWORD_FAILED', 'Unable to process password reset request');
+  }
+});
+
+router.post('/reset-password', async (req: Request, res: Response) => {
+  const address = req.ip ?? 'unknown';
+  if (!allowResetAttempt(`reset:${address}`)) {
+    res.status(429).json({ success: false, error: 'Too many password reset attempts. Try again later.' });
+    return;
+  }
+
+  const parsed = passwordResetConfirmSchema.safeParse(req.body);
+  if (!parsed.success) {
+    sendApiError(
+      res,
+      400,
+      'VALIDATION_ERROR',
+      'Provide a valid reset token and a new password of at least 12 characters',
+      parsed.error.issues,
+    );
+    return;
+  }
+
+  let challenge: { userId: number; sessionVersion: number };
+  try {
+    challenge = readAuthenticationChallenge(parsed.data.token, 'password-reset');
+  } catch {
+    sendApiError(res, 401, 'INVALID_RESET_TOKEN', 'This password reset link is invalid or has expired');
+    return;
+  }
+
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: challenge.userId },
+      select: { id: true, email: true, active: true, sessionVersion: true },
+    });
+    if (!user || !user.active || user.sessionVersion !== challenge.sessionVersion) {
+      sendApiError(res, 401, 'INVALID_RESET_TOKEN', 'This password reset link is invalid, expired, or already used');
+      return;
+    }
+
+    const passwordHash = await bcrypt.hash(parsed.data.newPassword, 12);
+    const updated = await prisma.$transaction(async (database) => {
+      const result = await database.user.updateMany({
+        where: { id: user.id, active: true, sessionVersion: challenge.sessionVersion },
+        data: { passwordHash, sessionVersion: { increment: 1 } },
+      });
+      if (result.count !== 1) return false;
+      await database.auditLog.create({
+        data: {
+          userId: user.id,
+          action: 'AUTH_PASSWORD_RESET_COMPLETED',
+          entity: 'User',
+          entityId: user.id,
+        },
+      });
+      return true;
+    });
+
+    if (!updated) {
+      sendApiError(res, 409, 'INVALID_RESET_TOKEN', 'This password reset link has already been used');
+      return;
+    }
+
+    res.json({
+      success: true,
+      data: { passwordReset: true, email: user.email },
+    });
+  } catch {
+    sendApiError(res, 503, 'PASSWORD_RESET_FAILED', 'Unable to reset password right now');
   }
 });
 

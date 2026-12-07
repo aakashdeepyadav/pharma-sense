@@ -53,3 +53,9 @@ services:
         sync: false
       - key: BOOTSTRAP_ADMIN_PASSWORD
         sync: false
+      - key: CorexAPI
+        sync: false
+      - key: EMAIL_FROM
+        value: noreply@pharmasense.tech
+      - key: EMAIL_SENDER_NAME
+        value: PharmaSense

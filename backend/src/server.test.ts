@@ -1197,4 +1197,117 @@ describe('PharmaSense API', () => {
       await prisma.user.delete({ where: { id: user.id } });
     }
   });
+
+  it('emails onboarding credentials with a single-use password reset link when creating a user', async () => {
+    const admin = await createUserForRole('Admin');
+    const staffRole = await prisma.role.findUnique({ where: { name: 'Staff' } });
+    assert.ok(staffRole);
+    const adminToken = createAccessToken({ id: admin.id, role: 'Admin', sessionVersion: admin.sessionVersion });
+
+    const targetEmail = `onboard-${crypto.randomUUID()}@pharmasense.local`;
+    const temporaryPassword = `TempPass-${crypto.randomUUID()}`;
+    const replacementPassword = `NewPermPass-${crypto.randomUUID()}`;
+
+    const previousCorex = process.env.CorexAPI;
+    const previousFetch = globalThis.fetch;
+    process.env.CorexAPI = 'test-corex-integration-key';
+
+    let sentEmailPayload: Record<string, string> | null = null;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const targetUrl = String(input);
+      if (targetUrl.includes('sendcorex.com')) {
+        sentEmailPayload = JSON.parse(String(init?.body ?? '{}')) as Record<string, string>;
+        return new Response(JSON.stringify({ messageId: 'corex-int-1' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return previousFetch(input, init);
+    }) as typeof fetch;
+
+    let createdUserId: number | null = null;
+    try {
+      const createResponse = await previousFetch(`${baseUrl}/api/v1/users`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({
+          name: 'Onboarded Pharmacist',
+          email: targetEmail,
+          password: temporaryPassword,
+          roleId: staffRole.id,
+        }),
+      });
+      assert.equal(createResponse.status, 201);
+      const createBody = (await createResponse.json()) as {
+        success: boolean;
+        data: { id: number; email: string; role: { name: string } };
+        meta?: { emailDelivery?: { sent: boolean } };
+      };
+      createdUserId = createBody.data.id;
+      assert.equal(createBody.meta?.emailDelivery?.sent, true);
+
+      assert.ok(sentEmailPayload);
+      const emailRecord = sentEmailPayload as Record<string, string>;
+      assert.equal(emailRecord.to, targetEmail);
+      assert.equal(emailRecord.from, 'noreply@pharmasense.tech');
+      assert.ok(emailRecord.body.includes('Staff'));
+      assert.ok(emailRecord.body.includes(temporaryPassword));
+
+      const resetMatch = emailRecord.body.match(/resetToken=([A-Za-z0-9._-]+)/);
+      assert.ok(resetMatch && resetMatch[1], 'Expected resetToken link in welcome email');
+      const resetToken = decodeURIComponent(resetMatch[1]);
+
+      const resetResponse = await previousFetch(`${baseUrl}/api/v1/auth/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: resetToken, newPassword: replacementPassword }),
+      });
+      assert.equal(resetResponse.status, 200);
+
+      // Reset link is strictly single-use
+      const replayReset = await previousFetch(`${baseUrl}/api/v1/auth/reset-password`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: resetToken, newPassword: `${replacementPassword}-2` }),
+      });
+      assert.equal(replayReset.status, 401);
+
+      // Temporary password no longer works; new password signs in cleanly
+      const oldLogin = await previousFetch(`${baseUrl}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: targetEmail, password: temporaryPassword }),
+      });
+      assert.equal(oldLogin.status, 401);
+
+      const newLogin = await previousFetch(`${baseUrl}/api/v1/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: targetEmail, password: replacementPassword }),
+      });
+      assert.equal(newLogin.status, 200);
+
+      // Admin can also trigger a standalone reset link
+      sentEmailPayload = null;
+      const sendResetLinkResponse = await previousFetch(`${baseUrl}/api/v1/users/${createdUserId}/send-reset-link`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(sendResetLinkResponse.status, 200);
+      assert.ok(sentEmailPayload);
+    } finally {
+      globalThis.fetch = previousFetch;
+      if (previousCorex === undefined) delete process.env.CorexAPI;
+      else process.env.CorexAPI = previousCorex;
+      if (createdUserId !== null) {
+        await prisma.auditLog.deleteMany({ where: { entity: 'User', entityId: createdUserId } });
+        await prisma.user.delete({ where: { id: createdUserId } });
+      }
+      await prisma.auditLog.deleteMany({ where: { userId: admin.id } });
+      await prisma.user.delete({ where: { id: admin.id } });
+    }
+  });
 });

@@ -931,3 +931,71 @@ test("navigates across all dashboard sections, shortcuts, and scanner dialog wit
     ).toBeVisible();
   }
 });
+
+test("supports resetting a temporary password via resetToken link and forgot-password flow", async ({
+  page,
+}) => {
+  let resetSubmittedBody: { token?: string; newPassword?: string } | null = null;
+  let forgotSubmittedEmail = "";
+
+  await page.route("**/api/v1/auth/reset-password", async (route) => {
+    resetSubmittedBody = route.request().postDataJSON() as {
+      token?: string;
+      newPassword?: string;
+    };
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        success: true,
+        data: { passwordReset: true, email: "new.staff@pharmasense.tech" },
+      }),
+    });
+  });
+
+  await page.route("**/api/v1/auth/forgot-password", async (route) => {
+    const payload = route.request().postDataJSON() as { email?: string };
+    forgotSubmittedEmail = payload.email ?? "";
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        success: true,
+        data: {
+          message:
+            "If an active account exists for that email address, a password reset link has been sent.",
+        },
+      }),
+    });
+  });
+
+  await page.goto("/?resetToken=sample-reset-token");
+  await expect(
+    page.getByRole("heading", { name: "Set a new password" }),
+  ).toBeVisible();
+
+  await page.getByLabel("New password", { exact: true }).fill("NewSecurePass123!");
+  await page.getByLabel("Confirm new password").fill("NewSecurePass123!");
+  await page.getByRole("button", { name: "Update password" }).click();
+
+  expect(resetSubmittedBody).toEqual({
+    token: "sample-reset-token",
+    newPassword: "NewSecurePass123!",
+  });
+  await expect(
+    page.getByText("Password updated. Sign in with your email and new password."),
+  ).toBeVisible();
+  expect(page.url()).not.toContain("resetToken=");
+
+  await page.getByRole("button", { name: "Forgot password?" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Reset your password" }),
+  ).toBeVisible();
+  await page.getByLabel("Email address").fill("forgot.user@pharmasense.tech");
+  await page.getByRole("button", { name: "Send password reset link" }).click();
+
+  expect(forgotSubmittedEmail).toBe("forgot.user@pharmasense.tech");
+  await expect(
+    page.getByText(/If an active account exists for that email address/),
+  ).toBeVisible();
+});

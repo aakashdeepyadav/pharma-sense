@@ -135,17 +135,18 @@ export function createAccessToken(user: { id: number; role: string; sessionVersi
   });
 }
 
-export type AuthenticationChallengePurpose = 'mfa-enrollment' | 'mfa-verification';
+export type AuthenticationChallengePurpose = 'mfa-enrollment' | 'mfa-verification' | 'password-reset';
 
 export function createAuthenticationChallenge(
   user: { id: number; sessionVersion: number },
   purpose: AuthenticationChallengePurpose,
+  expiresIn: jwt.SignOptions['expiresIn'] = '10m',
 ) {
   return jwt.sign({ userId: user.id, sessionVersion: user.sessionVersion, tokenPurpose: purpose }, getJwtSecret(), {
     algorithm: JWT_ALGORITHM,
     issuer: JWT_ISSUER,
     audience: JWT_AUDIENCE,
-    expiresIn: '10m',
+    expiresIn,
   });
 }
 
