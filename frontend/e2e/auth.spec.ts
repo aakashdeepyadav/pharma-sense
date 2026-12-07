@@ -1030,3 +1030,38 @@ test("clears stale sessions on 401 responses and expired JWTs", async ({
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "Sign in to dashboard" })).toBeVisible();
 });
+
+test("provides mobile bottom app bar and slide-over menu with zero horizontal overflow", async ({
+  page,
+}) => {
+  await mockDashboardApi(page, "Admin");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page);
+
+  const mobileBar = page.getByRole("navigation", {
+    name: "Mobile quick navigation",
+  });
+  await expect(mobileBar).toBeVisible();
+
+  await mobileBar.getByRole("button", { name: /Alerts/ }).click();
+  await expect(
+    page.getByRole("heading", { name: "Inventory alerts" }),
+  ).toBeVisible();
+
+  await mobileBar.getByRole("button", { name: "Menu" }).click();
+  const drawer = page.getByRole("dialog", { name: "Mobile workspace menu" });
+  await expect(drawer).toBeVisible();
+  await drawer.getByRole("button", { name: /User Management/ }).click();
+  await expect(drawer).toHaveCount(0);
+  await expect(
+    page.getByRole("heading", { name: "User access" }),
+  ).toBeVisible();
+
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const hasHorizontalOverflow = await page.evaluate(
+      () => document.documentElement.scrollWidth > window.innerWidth,
+    );
+    expect(hasHorizontalOverflow).toBe(false);
+  }
+});

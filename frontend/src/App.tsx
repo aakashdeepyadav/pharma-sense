@@ -1186,6 +1186,7 @@ function App() {
     email: "",
   });
   const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [activeNavTab, setActiveNavTab] = useState<string>("all");
   const topCatalogSearchRef = useRef<HTMLInputElement>(null);
   const sidebarNavRef = useRef<HTMLElement>(null);
@@ -1222,6 +1223,7 @@ function App() {
 
   const navigateToSection = (sectionId: string) => {
     setActiveNavTab(sectionId);
+    setMobileDrawerOpen(false);
     window.scrollTo({ top: 0, behavior: "auto" });
   };
   const [batchFormOpen, setBatchFormOpen] = useState(false);
@@ -3200,7 +3202,12 @@ function App() {
                   </div>
                 </div>
               </div>
-              <div className="lg:hidden flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 pl-1.5 pr-2.5 py-1 shrink-0 max-w-[48%]">
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(true)}
+                aria-label="Open mobile menu"
+                className="lg:hidden !min-h-0 flex items-center gap-2 rounded-full border border-slate-200 bg-slate-50 !pl-1.5 !pr-2.5 !py-1 shrink-0 max-w-[52%] hover:bg-slate-100"
+              >
                 <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white border border-slate-200 text-[10px] font-semibold text-slate-700">
                   {session.user.name
                     .split(" ")
@@ -3209,7 +3216,7 @@ function App() {
                     .slice(0, 2)
                     .toUpperCase()}
                 </span>
-                <div className="min-w-0 leading-tight">
+                <div className="min-w-0 leading-tight text-left">
                   <p className="text-[11px] font-semibold text-slate-800 truncate">
                     {session.user.name}
                   </p>
@@ -3217,7 +3224,7 @@ function App() {
                     {session.user.role}
                   </p>
                 </div>
-              </div>
+              </button>
             </div>
 
             <nav ref={sidebarNavRef} aria-label="Workspace navigation" className="telemetry-sidebar-nav">
@@ -3358,7 +3365,7 @@ function App() {
             <button
               onClick={() => setAccountSettingsOpen((isOpen) => !isOpen)}
               aria-expanded={accountSettingsOpen}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition hover:bg-slate-50 hover:text-slate-900"
+              className="hidden sm:inline-flex rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition hover:bg-slate-50 hover:text-slate-900"
             >
               Account settings
             </button>
@@ -3372,15 +3379,22 @@ function App() {
                 });
                 setPasswordChangeOpen(true);
               }}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition hover:bg-slate-50 hover:text-slate-900"
+              className="hidden sm:inline-flex rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition hover:bg-slate-50 hover:text-slate-900"
             >
               Change password
             </button>
             <button
               onClick={() => void handleLogout()}
-              className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition hover:bg-slate-50 hover:text-slate-900"
+              className="hidden sm:inline-flex rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition hover:bg-slate-50 hover:text-slate-900"
             >
               Sign out
+            </button>
+            <button
+              type="button"
+              onClick={() => setMobileDrawerOpen(true)}
+              className="sm:hidden inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap hover:bg-slate-50"
+            >
+              Menu
             </button>
           </div>
         </div>
@@ -3459,7 +3473,7 @@ function App() {
         )}
       </header>
 
-          <div className="dashboard-container p-4 sm:p-5 lg:p-6">
+          <div className="dashboard-container p-4 pb-24 sm:p-5 sm:pb-24 lg:p-6">
         {(canWriteMedicines || canReceiveStock || canManageSuppliers || canManageUsers) && (
           <div className="mb-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap min-w-0">
@@ -6924,6 +6938,181 @@ function App() {
           </div>
         </div>
       </div>
+
+      <nav aria-label="Mobile quick navigation" className="mobile-bottom-nav lg:hidden">
+        <button
+          type="button"
+          onClick={() => navigateToSection("all")}
+          className={`mobile-bottom-tab ${activeNavTab === "all" ? "active" : ""}`}
+        >
+          <NavIcon id="all" />
+          <span>Overview</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigateToSection("section-alerts")}
+          className={`mobile-bottom-tab ${activeNavTab === "section-alerts" ? "active" : ""}`}
+        >
+          <span className="relative inline-flex">
+            <NavIcon id="section-alerts" />
+            {alerts.length > 0 && (
+              <span className="absolute -right-2 -top-1 rounded-full bg-rose-600 px-1 text-[9px] font-bold leading-tight text-white">
+                {alerts.length > 99 ? "99+" : alerts.length}
+              </span>
+            )}
+          </span>
+          <span>Alerts</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setBarcodeScannerOpen(true)}
+          className="mobile-bottom-tab text-teal-700"
+        >
+          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+            <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+            <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+            <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+            <line x1="7" y1="12" x2="17" y2="12" />
+          </svg>
+          <span>Scan</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => navigateToSection("section-medicines")}
+          className={`mobile-bottom-tab ${activeNavTab === "section-medicines" ? "active" : ""}`}
+        >
+          <NavIcon id="section-medicines" />
+          <span>Catalog</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setMobileDrawerOpen(true)}
+          aria-expanded={mobileDrawerOpen}
+          className={`mobile-bottom-tab ${mobileDrawerOpen ? "active" : ""}`}
+        >
+          <svg className="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <line x1="3" y1="6" x2="21" y2="6" />
+            <line x1="3" y1="12" x2="21" y2="12" />
+            <line x1="3" y1="18" x2="21" y2="18" />
+          </svg>
+          <span>Menu</span>
+        </button>
+      </nav>
+
+      {mobileDrawerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-slate-900/45 lg:hidden"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) setMobileDrawerOpen(false);
+          }}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Mobile workspace menu"
+            tabIndex={-1}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.preventDefault();
+                setMobileDrawerOpen(false);
+              }
+            }}
+            className="mobile-app-drawer flex h-full w-[min(86vw,340px)] flex-col bg-white shadow-xl"
+          >
+            <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3.5">
+              <div>
+                <p className="text-sm font-bold text-slate-900">PharmaSense</p>
+                <p className="text-xs text-slate-500">
+                  {session.user.name} · {session.user.role}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setMobileDrawerOpen(false)}
+                className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-700"
+              >
+                Close
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
+              {sidebarNavGroups.map((group) => (
+                <div key={group.group}>
+                  <p className="px-2 pb-1 text-[10.5px] font-semibold uppercase tracking-wider text-slate-400">
+                    {group.group}
+                  </p>
+                  <div className="space-y-1">
+                    {group.items.map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => navigateToSection(tab.id)}
+                        className={`flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-left text-sm font-medium transition ${
+                          activeNavTab === tab.id
+                            ? "bg-teal-50 text-teal-800 font-semibold"
+                            : "text-slate-700 hover:bg-slate-50"
+                        }`}
+                      >
+                        <span className="flex items-center gap-2.5">
+                          <NavIcon id={tab.id} />
+                          <span>{tab.label}</span>
+                        </span>
+                        {tab.badge && (
+                          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-semibold text-slate-600">
+                            {tab.badge}
+                          </span>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="border-t border-slate-200 bg-slate-50 p-3 space-y-2">
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    setAccountSettingsOpen((isOpen) => !isOpen);
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+                >
+                  Account settings
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileDrawerOpen(false);
+                    setFormError("");
+                    setPasswordChangeForm({
+                      currentPassword: "",
+                      newPassword: "",
+                      confirmPassword: "",
+                    });
+                    setPasswordChangeOpen(true);
+                  }}
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
+                >
+                  Change password
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileDrawerOpen(false);
+                  void handleLogout();
+                }}
+                className="w-full rounded-xl border border-rose-200 bg-rose-50 px-3 py-2.5 text-xs font-semibold text-rose-700"
+              >
+                Sign out
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
