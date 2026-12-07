@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -209,6 +210,23 @@ def build_features(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def compute_forecast_metrics(actual_values: np.ndarray, predicted_values: np.ndarray) -> dict:
+    actual = np.asarray(actual_values, dtype=float)
+    predicted = np.asarray(predicted_values, dtype=float)
+    if actual.size == 0 or actual.size != predicted.size:
+        raise ValueError('Actual and predicted arrays must be non-empty and have matching lengths.')
+    errors = predicted - actual
+    zero_mask = actual == 0
+    zero_points = int(zero_mask.sum())
+    return {
+        'mae': float(np.mean(np.abs(errors))),
+        'rmse': float(np.sqrt(np.mean(errors ** 2))),
+        'bias': float(np.mean(errors)),
+        'zero_demand_points': zero_points,
+        'zero_demand_mae': float(np.mean(np.abs(errors[zero_mask]))) if zero_points > 0 else None,
+    }
+
+
 def train_model(
     train_df: pd.DataFrame,
     test_df: pd.DataFrame,
@@ -244,21 +262,33 @@ def train_model(
         reverse=True,
     )[:10]
 
+    overall_metrics = compute_forecast_metrics(y_test.to_numpy(), preds)
+    naive_metrics = compute_forecast_metrics(y_test.to_numpy(), test_df['lag_1'].to_numpy())
+    ma7_metrics = compute_forecast_metrics(y_test.to_numpy(), test_df['rolling_mean_7'].to_numpy())
+
     metrics = {
-        'mae': float(mean_absolute_error(y_test, preds)),
-        'rmse': float(np.sqrt(mean_squared_error(y_test, preds))),
+        'mae': overall_metrics['mae'],
+        'rmse': overall_metrics['rmse'],
+        'bias': overall_metrics['bias'],
+        'zero_demand_points': overall_metrics['zero_demand_points'],
+        'zero_demand_mae': overall_metrics['zero_demand_mae'],
         'train_rows': int(len(train_df)),
         'test_rows': int(len(test_df)),
-        'baseline_naive_mae': float(np.mean(np.abs(y_test.to_numpy() - test_df['lag_1'].to_numpy()))),
-        'baseline_moving_average_7_mae': float(
-            mean_absolute_error(y_test, test_df['rolling_mean_7'])
-        ),
+        'chronological_split': {
+            'train_from': train_df['date'].min().date().isoformat(),
+            'train_to': train_df['date'].max().date().isoformat(),
+            'test_from': test_df['date'].min().date().isoformat(),
+            'test_to': test_df['date'].max().date().isoformat(),
+        },
+        'baseline_naive_mae': naive_metrics['mae'],
+        'baseline_naive_bias': naive_metrics['bias'],
+        'baseline_moving_average_7_mae': ma7_metrics['mae'],
+        'baseline_moving_average_7_bias': ma7_metrics['bias'],
         'metrics_by_medicine': [
             {
                 'medicine_id': str(medicine_id),
                 'observations': int(len(group)),
-                'mae': float(mean_absolute_error(group['actual'], group['predicted'])),
-                'rmse': float(np.sqrt(mean_squared_error(group['actual'], group['predicted']))),
+                **compute_forecast_metrics(group['actual'].to_numpy(), group['predicted'].to_numpy()),
             }
             for medicine_id, group in result_df.groupby('medicine_id')
         ],
@@ -379,7 +409,10 @@ def recommend_replenishment(row: pd.Series) -> dict:
     reorder_level = max(float(row.get('reorder_level', 0.0)), 0.0)
     lead_time_days = max(float(row.get('lead_time_days', 0.0)), 1.0)
     safety_stock = max(float(row.get('safety_stock', 0.0)), 0.0)
-    forecast_demand = max(float(row.get('predicted_demand', 0.0)), 0.0)
+    raw_forecast = float(row.get('predicted_demand', 0.0))
+    if not math.isfinite(raw_forecast):
+        raise ValueError('predicted_demand must be a finite number')
+    forecast_demand = max(raw_forecast, 0.0)
 
     projected_need = forecast_demand * lead_time_days
     target_cover = reorder_level + safety_stock
@@ -408,10 +441,6 @@ def main() -> None:
     df = df.sort_values(['medicine_id', 'date']).reset_index(drop=True)
     feature_df = build_features(df)
     validation = validate_dataset(feature_df)
-
-    if 'target' not in feature_df.columns:
-        feature_df = build_features(feature_df)
-        validation = validate_dataset(feature_df)
 
     feature_df = feature_df.dropna(subset=['target', 'lag_1', 'lag_7', 'lag_14', 'lag_30', 'rolling_mean_7', 'rolling_mean_14', 'rolling_mean_30']).reset_index(drop=True)
 
@@ -493,30 +522,33 @@ def main() -> None:
             '--export-operational after approved model review and release authorization.'
         )
 
-    RESULTS_DIR.joinpath('lightgbm_forecast_metrics.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
-    RESULTS_DIR.joinpath('lightgbm_predictions.csv').write_text(
-        result_df[['date', 'medicine_id', 'actual', 'predicted']].to_csv(index=False),
-        encoding='utf-8',
-    )
-
+    sample_medicine_id = str(sorted(result_df['medicine_id'].astype(str).unique())[0])
     example = {
-        'medicine_id': '1',
+        'medicine_id': sample_medicine_id,
         'current_stock': 25,
         'reorder_level': 20,
         'lead_time_days': 7,
         'safety_stock': 10,
-        'predicted_demand': float(result_df[result_df['medicine_id'] == '1']['predicted'].mean()),
+        'predicted_demand': float(result_df[result_df['medicine_id'].astype(str) == sample_medicine_id]['predicted'].mean()),
     }
+    replenishment_example = recommend_replenishment(pd.Series(example))
+    RESULTS_DIR.joinpath('lightgbm_forecast_metrics.json').write_text(
+        json.dumps(summary, indent=2, allow_nan=False), encoding='utf-8',
+    )
+    RESULTS_DIR.joinpath('lightgbm_predictions.csv').write_text(
+        result_df[['date', 'medicine_id', 'actual', 'predicted']].to_csv(index=False),
+        encoding='utf-8',
+    )
     RESULTS_DIR.joinpath('lightgbm_replenishment_example.json').write_text(
-        json.dumps(recommend_replenishment(pd.Series(example)), indent=2),
+        json.dumps(replenishment_example, indent=2, allow_nan=False),
         encoding='utf-8',
     )
     if export_model_artifact:
         MODEL_ARTIFACT_PATH.parent.joinpath('lightgbm_forecast_metrics.json').write_text(
-            json.dumps(summary, indent=2), encoding='utf-8',
+            json.dumps(summary, indent=2, allow_nan=False), encoding='utf-8',
         )
         MODEL_ARTIFACT_PATH.parent.joinpath('lightgbm_replenishment_example.json').write_text(
-            json.dumps(recommend_replenishment(pd.Series(example)), indent=2), encoding='utf-8',
+            json.dumps(replenishment_example, indent=2, allow_nan=False), encoding='utf-8',
         )
 
     print(json.dumps(summary, indent=2))

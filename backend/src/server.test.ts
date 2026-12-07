@@ -699,12 +699,58 @@ describe('PharmaSense API', () => {
     assert.equal(response.status, 200);
     const body = (await response.json()) as {
       success: boolean;
-      data: { available: boolean; metrics: { model: string } | null };
+      data: {
+        available: boolean;
+        advisoryOnly: boolean;
+        experimental: boolean;
+        productionReady: boolean;
+        metrics: { model: string } | null;
+        replenishmentExample: { status: string; projected_need: number } | null;
+      };
     };
     assert.equal(body.success, true);
     assert.equal(typeof body.data.available, 'boolean');
+    assert.equal(body.data.advisoryOnly, true);
+    assert.equal(body.data.experimental, true);
+    assert.equal(body.data.productionReady, false);
     if (body.data.available) {
       assert.ok(body.data.metrics?.model);
+      assert.ok(body.data.replenishmentExample === null || Number.isFinite(body.data.replenishmentExample.projected_need));
+    }
+  });
+
+  it('returns read-only forecast readiness and synthetic evaluation reports', async () => {
+    const loginResponse = await fetch(`${baseUrl}/api/v1/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: 'admin@pharmasense.local', password: seededAdminPassword }),
+    });
+    const login = (await loginResponse.json()) as { data: { token: string } };
+    const response = await fetch(`${baseUrl}/api/v1/reports/forecast-readiness`, {
+      headers: { Authorization: `Bearer ${login.data.token}` },
+    });
+    assert.equal(response.status, 200);
+    const body = (await response.json()) as {
+      success: boolean;
+      data: {
+        available: boolean;
+        advisoryOnly: boolean;
+        experimental: boolean;
+        productionReady: boolean;
+        readinessReport: { production_ready: boolean } | null;
+        syntheticBaselineEvaluation: { productionClaim: boolean; synthetic: boolean } | null;
+      };
+    };
+    assert.equal(body.success, true);
+    assert.equal(body.data.advisoryOnly, true);
+    assert.equal(body.data.experimental, true);
+    assert.equal(body.data.productionReady, false);
+    if (body.data.readinessReport) {
+      assert.equal(body.data.readinessReport.production_ready, false);
+    }
+    if (body.data.syntheticBaselineEvaluation) {
+      assert.equal(body.data.syntheticBaselineEvaluation.synthetic, true);
+      assert.equal(body.data.syntheticBaselineEvaluation.productionClaim, false);
     }
   });
 
@@ -759,12 +805,18 @@ describe('PharmaSense API', () => {
         data: {
           model: string;
           trainingDataSource: string;
+          advisoryOnly: boolean;
+          experimental: boolean;
+          productionReady: boolean;
           forecasts: Array<{ medicineId: number; status: string; predictedQuantity: number | null; historyDays: number }>;
         };
       };
       assert.equal(body.success, true);
       assert.equal(body.data.model, 'lightgbm_baseline');
       assert.equal(body.data.trainingDataSource, 'operational');
+      assert.equal(body.data.advisoryOnly, true);
+      assert.equal(body.data.experimental, true);
+      assert.equal(body.data.productionReady, false);
       assert.deepEqual(body.data.forecasts[0], {
         medicineId: medicine.id,
         medicineName: medicine.genericName,
