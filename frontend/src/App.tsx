@@ -544,6 +544,19 @@ async function fetchUserAdministration(token: string) {
   return { users: usersResult.data ?? [], roles: rolesResult.data ?? [] };
 }
 
+function isJwtExpired(token: string): boolean {
+  const parts = token.split(".");
+  if (parts.length !== 3) return false;
+  try {
+    const base64 = parts[1].replaceAll("-", "+").replaceAll("_", "/");
+    const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
+    const payload = JSON.parse(atob(padded)) as { exp?: unknown };
+    return typeof payload.exp === "number" && Date.now() >= payload.exp * 1000;
+  } catch {
+    return false;
+  }
+}
+
 function readStoredSession(): Session | null {
   try {
     const storedSession = localStorage.getItem("pharmasense-session");
@@ -553,7 +566,8 @@ function readStoredSession(): Session | null {
     if (
       typeof parsed.token !== "string" ||
       typeof parsed.user?.name !== "string" ||
-      typeof parsed.user?.role !== "string"
+      typeof parsed.user?.role !== "string" ||
+      isJwtExpired(parsed.token)
     ) {
       localStorage.removeItem("pharmasense-session");
       return null;
@@ -1299,19 +1313,26 @@ function App() {
         const adminStatisticsResponse = session.user.role === "Admin"
           ? await apiFetch("/api/v1/reports/admin-statistics", { headers })
           : null;
-        if (
-          !medicineResponse.ok ||
-          !categoryResponse.ok ||
-          !supplierResponse.ok ||
-          !batchResponse.ok ||
-          !purchaseResponse.ok ||
-          !transactionResponse.ok ||
-          !alertResponse.ok ||
-          !reportResponse.ok ||
-          !forecastRiskResponse.ok ||
-          !replenishmentResponse.ok
-          || (adminStatisticsResponse !== null && !adminStatisticsResponse.ok)
-        ) {
+        const responses = [
+          medicineResponse,
+          categoryResponse,
+          supplierResponse,
+          batchResponse,
+          purchaseResponse,
+          transactionResponse,
+          alertResponse,
+          reportResponse,
+          forecastRiskResponse,
+          replenishmentResponse,
+          ...(adminStatisticsResponse ? [adminStatisticsResponse] : []),
+        ];
+        if (responses.some((response) => response.status === 401)) {
+          localStorage.removeItem("pharmasense-session");
+          setSession(null);
+          setLoginError("Your session has expired or is no longer valid. Please sign in again.");
+          return;
+        }
+        if (responses.some((response) => !response.ok)) {
           throw new Error("The inventory service returned an error.");
         }
 

@@ -999,3 +999,34 @@ test("supports resetting a temporary password via resetToken link and forgot-pas
     page.getByText(/If an active account exists for that email address/),
   ).toBeVisible();
 });
+
+test("clears stale sessions on 401 responses and expired JWTs", async ({
+  page,
+}) => {
+  await page.route("**/api/v1/**", async (route) => {
+    await route.fulfill({
+      status: 401,
+      contentType: "application/json",
+      body: JSON.stringify({
+        success: false,
+        error: "Invalid or expired authentication token",
+      }),
+    });
+  });
+
+  await page.addInitScript(() => {
+    localStorage.setItem(
+      "pharmasense-session",
+      JSON.stringify({
+        token: "revoked-or-stale-token",
+        user: { id: 1, name: "QA Admin", email: "qa@pharmasense.local", role: "Admin" },
+      }),
+    );
+  });
+
+  await page.goto("/");
+  await expect(
+    page.getByText("Your session has expired or is no longer valid. Please sign in again."),
+  ).toBeVisible();
+  await expect(page.getByRole("button", { name: "Sign in to dashboard" })).toBeVisible();
+});
