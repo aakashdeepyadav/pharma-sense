@@ -11,11 +11,13 @@ export interface BatchQualityRecord {
 
 export interface PurchaseItemQualityRecord {
   id: number;
+  purchaseStatus?: string;
+  batchNumber?: string | null;
   mfgDate: Date | null;
   expiryDate: Date | null;
   quantity: number;
-  purchasePrice: number;
-  sellingPrice: number;
+  purchasePrice: number | null;
+  sellingPrice: number | null;
 }
 
 export interface TransactionQualityRecord {
@@ -81,15 +83,43 @@ export function inspectInventoryQuality(
   }
 
   for (const item of purchaseItems) {
-    if (!isValidDate(item.mfgDate) || !isValidDate(item.expiryDate)) {
+    const isReceived = item.purchaseStatus === undefined || item.purchaseStatus === 'RECEIVED';
+    const hasMfg = item.mfgDate !== null;
+    const hasExp = item.expiryDate !== null;
+
+    if (isReceived) {
+      if (!isValidDate(item.mfgDate) || !isValidDate(item.expiryDate)) {
+        errors.push({ code: 'PURCHASE_ITEM_MISSING_OR_INVALID_DATE', entityId: item.id });
+      } else if (item.expiryDate <= item.mfgDate) {
+        errors.push({ code: 'PURCHASE_ITEM_INVALID_DATE_ORDER', entityId: item.id });
+      }
+    } else if (hasMfg !== hasExp) {
       errors.push({ code: 'PURCHASE_ITEM_MISSING_OR_INVALID_DATE', entityId: item.id });
-    } else if (item.expiryDate <= item.mfgDate) {
-      errors.push({ code: 'PURCHASE_ITEM_INVALID_DATE_ORDER', entityId: item.id });
+    } else if (hasMfg && hasExp) {
+      if (!isValidDate(item.mfgDate) || !isValidDate(item.expiryDate)) {
+        errors.push({ code: 'PURCHASE_ITEM_MISSING_OR_INVALID_DATE', entityId: item.id });
+      } else if (item.expiryDate <= item.mfgDate) {
+        errors.push({ code: 'PURCHASE_ITEM_INVALID_DATE_ORDER', entityId: item.id });
+      }
     }
+
     if (!Number.isInteger(item.quantity) || item.quantity <= 0) {
       errors.push({ code: 'PURCHASE_ITEM_INVALID_QUANTITY', entityId: item.id });
     }
-    if (!isValidPrice(item.purchasePrice) || !isValidPrice(item.sellingPrice)) {
+
+    if (isReceived) {
+      if (
+        item.purchasePrice === null
+        || item.sellingPrice === null
+        || !isValidPrice(item.purchasePrice)
+        || !isValidPrice(item.sellingPrice)
+      ) {
+        errors.push({ code: 'PURCHASE_ITEM_INVALID_PRICE', entityId: item.id });
+      }
+    } else if (
+      (item.purchasePrice !== null && !isValidPrice(item.purchasePrice))
+      || (item.sellingPrice !== null && !isValidPrice(item.sellingPrice))
+    ) {
       errors.push({ code: 'PURCHASE_ITEM_INVALID_PRICE', entityId: item.id });
     }
   }

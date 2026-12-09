@@ -63,6 +63,7 @@ model Medicine {
 model Supplier {
   id          Int        @id @default(autoincrement())
   name        String
+  email       String?
   contactInfo String?
   batches     Batch[]
   purchases   Purchase[]
@@ -95,22 +96,23 @@ model Purchase {
   status      String         @default("DRAFT")
   notes       String?
   createdAt   DateTime       @default(now())
+  orderedAt   DateTime?
   receivedAt  DateTime?
   items       PurchaseItem[]
 }
 
 model PurchaseItem {
-  id            Int      @id @default(autoincrement())
+  id            Int       @id @default(autoincrement())
   purchaseId    Int
-  purchase      Purchase @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
+  purchase      Purchase  @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
   medicineId    Int
-  medicine      Medicine @relation(fields: [medicineId], references: [id])
-  batchNumber   String
-  mfgDate       DateTime
-  expiryDate    DateTime
+  medicine      Medicine  @relation(fields: [medicineId], references: [id])
+  batchNumber   String?
+  mfgDate       DateTime?
+  expiryDate    DateTime?
   quantity      Int
-  purchasePrice Decimal  @db.Decimal(12, 2)
-  sellingPrice  Decimal  @db.Decimal(12, 2)
+  purchasePrice Decimal?  @db.Decimal(12, 2)
+  sellingPrice  Decimal?  @db.Decimal(12, 2)
 }
 
 model StockTransaction {
