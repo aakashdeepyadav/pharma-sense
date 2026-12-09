@@ -38,6 +38,7 @@ type Category = { id: number; name: string; description: string | null };
 type Supplier = {
   id: number;
   name: string;
+  email?: string | null;
   contactInfo: string | null;
   _count?: { batches: number };
 };
@@ -58,16 +59,28 @@ type Batch = {
 
 type Purchase = {
   id: number;
-  status: "DRAFT" | "RECEIVED";
+  status: "DRAFT" | "ORDERED" | "RECEIVED";
+  notes?: string | null;
   createdAt: string;
+  orderedAt?: string | null;
   receivedAt: string | null;
-  supplier: { name: string };
+  supplier: {
+    id?: number;
+    name: string;
+    email?: string | null;
+    contactInfo?: string | null;
+  };
   createdBy: { name: string };
   items: {
     id: number;
-    batchNumber: string;
+    medicineId?: number;
+    batchNumber: string | null;
+    mfgDate?: string | null;
+    expiryDate?: string | null;
     quantity: number;
-    medicine: { genericName: string };
+    purchasePrice?: number | null;
+    sellingPrice?: number | null;
+    medicine: { id?: number; genericName: string; brandName?: string; unit?: string };
   }[];
 };
 
@@ -289,6 +302,7 @@ type MedicineForm = {
 
 type SupplierForm = {
   name: string;
+  email: string;
   contactInfo: string;
 };
 
@@ -316,10 +330,14 @@ type BatchForm = {
   sellingPrice: string;
 };
 
-type PurchaseLineForm = Omit<BatchForm, "supplierId">;
+type PurchaseLineForm = {
+  medicineId: string;
+  quantity: string;
+};
 
 type PurchaseForm = {
   supplierId: string;
+  supplierEmail: string;
   items: PurchaseLineForm[];
   notes: string;
 };
@@ -327,13 +345,40 @@ type PurchaseForm = {
 function emptyPurchaseLine(medicineId = ""): PurchaseLineForm {
   return {
     medicineId,
-    batchNumber: "",
-    mfgDate: "",
-    expiryDate: "",
     quantity: "1",
-    purchasePrice: "0",
-    sellingPrice: "0",
   };
+}
+
+type ReceiveOrderLineForm = {
+  purchaseItemId: number;
+  medicineId: number;
+  medicineLabel: string;
+  orderedQuantity: number;
+  batchNumber: string;
+  mfgDate: string;
+  expiryDate: string;
+  quantity: string;
+  purchasePrice: string;
+  sellingPrice: string;
+};
+
+type ReceiveOrderForm = {
+  purchaseId: number;
+  supplierName: string;
+  notes: string;
+  items: ReceiveOrderLineForm[];
+};
+
+function getSupplierEmail(
+  supplier?: { email?: string | null; contactInfo?: string | null } | null,
+): string {
+  if (!supplier) return "";
+  const direct = supplier.email?.trim();
+  if (direct && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(direct)) {
+    return direct;
+  }
+  const match = supplier.contactInfo?.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+  return match ? match[0] : "";
 }
 
 type StockForm = {
@@ -1243,6 +1288,7 @@ function App() {
   const [managedRoles, setManagedRoles] = useState<ManagedRole[]>([]);
   const [loading, setLoading] = useState(() => session !== null);
   const [error, setError] = useState("");
+  const [statusNotice, setStatusNotice] = useState("");
   const [medicineSearch, setMedicineSearch] = useState("");
   const [supplierSearch, setSupplierSearch] = useState("");
   const [formOpen, setFormOpen] = useState(false);
@@ -1262,6 +1308,7 @@ function App() {
   const [editingSupplier, setEditingSupplier] = useState<Supplier | null>(null);
   const [supplierForm, setSupplierForm] = useState<SupplierForm>({
     name: "",
+    email: "",
     contactInfo: "",
   });
   const [categoryFormOpen, setCategoryFormOpen] = useState(false);
@@ -1501,9 +1548,12 @@ function App() {
   const [purchaseFormOpen, setPurchaseFormOpen] = useState(false);
   const [purchaseForm, setPurchaseForm] = useState<PurchaseForm>({
     supplierId: "",
+    supplierEmail: "",
     items: [emptyPurchaseLine()],
     notes: "",
   });
+  const [receiveOrderForm, setReceiveOrderForm] =
+    useState<ReceiveOrderForm | null>(null);
   const [stockFormOpen, setStockFormOpen] = useState(false);
   const [stockForm, setStockForm] = useState<StockForm>({
     batchId: "",
@@ -2263,7 +2313,7 @@ function App() {
 
   const openCreateSupplierForm = () => {
     setEditingSupplier(null);
-    setSupplierForm({ name: "", contactInfo: "" });
+    setSupplierForm({ name: "", email: "", contactInfo: "" });
     setFormError("");
     setSupplierFormOpen(true);
   };
@@ -2272,6 +2322,7 @@ function App() {
     setEditingSupplier(supplier);
     setSupplierForm({
       name: supplier.name,
+      email: supplier.email ?? "",
       contactInfo: supplier.contactInfo ?? "",
     });
     setFormError("");
@@ -2649,7 +2700,15 @@ function App() {
           "Content-Type": "application/json",
           Authorization: `Bearer ${session.token}`,
         },
-        body: JSON.stringify(supplierForm),
+        body: JSON.stringify({
+          name: supplierForm.name,
+          contactInfo: supplierForm.contactInfo,
+          ...(editingSupplier
+            ? { email: supplierForm.email.trim() || null }
+            : supplierForm.email.trim()
+              ? { email: supplierForm.email.trim() }
+              : {}),
+        }),
       });
       const result = (await response.json()) as {
         success?: boolean;
@@ -2770,8 +2829,10 @@ function App() {
   };
 
   const openCreatePurchaseForm = () => {
+    const defaultSupplier = suppliers[0];
     setPurchaseForm({
-      supplierId: suppliers[0] ? String(suppliers[0].id) : "",
+      supplierId: defaultSupplier ? String(defaultSupplier.id) : "",
+      supplierEmail: getSupplierEmail(defaultSupplier),
       items: [emptyPurchaseLine(medicines[0] ? String(medicines[0].id) : "")],
       notes: "",
     });
@@ -2782,26 +2843,17 @@ function App() {
   const openPurchaseFormForReplenishment = (
     item: ReplenishmentRecommendation,
   ) => {
-    const today = new Date().toISOString().slice(0, 10);
-    const nextYear = new Date(Date.now() + 365 * 24 * 60 * 60 * 1000)
-      .toISOString()
-      .slice(0, 10);
     const existingBatch = batches.find((b) => b.medicineId === item.medicineId);
+    const chosenSupplier = existingBatch
+      ? suppliers.find((s) => s.id === existingBatch.supplierId) ?? suppliers[0]
+      : suppliers[0];
 
     setPurchaseForm({
-      supplierId: existingBatch
-        ? String(existingBatch.supplierId)
-        : suppliers[0]
-          ? String(suppliers[0].id)
-          : "",
+      supplierId: chosenSupplier ? String(chosenSupplier.id) : "",
+      supplierEmail: getSupplierEmail(chosenSupplier),
       items: [{
-        ...emptyPurchaseLine(String(item.medicineId)),
-        batchNumber: `PO-${item.medicineId}-${Date.now().toString().slice(-6)}`,
-        mfgDate: today,
-        expiryDate: nextYear,
+        medicineId: String(item.medicineId),
         quantity: String(Math.max(1, item.recommendedUnits)),
-        purchasePrice: existingBatch ? String(existingBatch.purchasePrice) : "10.00",
-        sellingPrice: existingBatch ? String(existingBatch.sellingPrice) : "15.00",
       }],
       notes: `Replenishment order for ${item.medicineName} (${item.recommendedUnits} units approved by ${item.review?.reviewer?.name ?? "reviewer"})`,
     });
@@ -2814,8 +2866,7 @@ function App() {
     if (!session) return;
     const submitter = (event.nativeEvent as SubmitEvent)
       .submitter as HTMLButtonElement | null;
-    const receiveImmediately = submitter?.value === "receive";
-    let createdPurchaseId: number | null = null;
+    const targetStatus = submitter?.value === "draft" ? "DRAFT" : "ORDERED";
 
     setSaving(true);
     setFormError("");
@@ -2824,26 +2875,28 @@ function App() {
         "Content-Type": "application/json",
         Authorization: `Bearer ${session.token}`,
       };
+      const supplierEmail = purchaseForm.supplierEmail.trim();
       const purchaseResponse = await apiFetch("/api/v1/purchases", {
         method: "POST",
         headers,
         body: JSON.stringify({
           supplierId: Number(purchaseForm.supplierId),
+          status: targetStatus,
+          ...(supplierEmail ? { supplierEmail } : {}),
           notes: purchaseForm.notes,
           items: purchaseForm.items.map((item) => ({
-              medicineId: Number(item.medicineId),
-              batchNumber: item.batchNumber,
-              mfgDate: item.mfgDate,
-              expiryDate: item.expiryDate,
-              quantity: Number(item.quantity),
-              purchasePrice: Number(item.purchasePrice),
-              sellingPrice: Number(item.sellingPrice),
+            medicineId: Number(item.medicineId),
+            quantity: Number(item.quantity),
           })),
         }),
       });
       const purchaseResult = (await purchaseResponse.json()) as {
         success?: boolean;
-        data?: { id: number };
+        data?: { id: number; status?: string; supplier?: { name: string } };
+        meta?: {
+          recipientEmail?: string | null;
+          emailDelivery?: { sent?: boolean; skipped?: boolean; error?: string } | null;
+        };
         error?: string | ApiErrorPayload;
       };
       if (
@@ -2852,53 +2905,33 @@ function App() {
         !purchaseResult.data
       ) {
         throw new Error(
-          extractErrorMessage(purchaseResult, "Unable to create purchase."),
-        );
-      }
-      createdPurchaseId = purchaseResult.data.id;
-
-      if (!receiveImmediately) {
-        await refreshPurchases();
-        setPurchaseFormOpen(false);
-        await refreshAuditLogs();
-        return;
-      }
-
-      const receiveResponse = await apiFetch(
-        `/api/v1/purchases/${purchaseResult.data.id}/receive`,
-        { method: "POST", headers },
-      );
-      const receiveResult = (await receiveResponse.json()) as {
-        success?: boolean;
-        error?: string | ApiErrorPayload;
-      };
-      if (!receiveResponse.ok || !receiveResult.success) {
-        throw new Error(
-          extractErrorMessage(receiveResult, "Unable to receive purchase."),
+          extractErrorMessage(purchaseResult, "Unable to create purchase order."),
         );
       }
 
-      const authHeaders = { Authorization: `Bearer ${session.token}` };
-      const alertResponse = await apiFetch("/api/v1/alerts", { headers: authHeaders });
-      await refreshInventoryCollections(session.token);
-      setAlerts(
-        ((await alertResponse.json()) as { data: InventoryAlert[] }).data,
-      );
       await refreshPurchases();
       setPurchaseFormOpen(false);
       await refreshAuditLogs();
-    } catch (requestError) {
-      const message = requestError instanceof Error
-        ? requestError.message
-        : "Unable to receive purchase.";
-      if (receiveImmediately && createdPurchaseId !== null) {
-        setPurchaseFormOpen(false);
-        await refreshPurchases();
-        await refreshAuditLogs();
-        setError(`${message} Purchase Order #${createdPurchaseId} was saved as a draft; receive it from Purchase Orders.`);
+
+      const orderId = purchaseResult.data.id;
+      const supplierName = purchaseResult.data.supplier?.name
+        ?? suppliers.find((s) => String(s.id) === purchaseForm.supplierId)?.name
+        ?? "supplier";
+      if (targetStatus === "DRAFT") {
+        setStatusNotice(`Purchase Order #${orderId} saved as a draft.`);
+      } else if (purchaseResult.meta?.emailDelivery?.sent && purchaseResult.meta.recipientEmail) {
+        setStatusNotice(`Purchase Order #${orderId} sent to ${purchaseResult.meta.recipientEmail}.`);
+      } else if (purchaseResult.meta?.emailDelivery && !purchaseResult.meta.emailDelivery.skipped && purchaseResult.meta.emailDelivery.error) {
+        setStatusNotice(`Purchase Order #${orderId} placed with ${supplierName} (ORDERED), but supplier email failed: ${purchaseResult.meta.emailDelivery.error}`);
       } else {
-        setFormError(message);
+        setStatusNotice(`Purchase Order #${orderId} placed with ${supplierName} (ORDERED). Click Receive order in Purchase Orders when it arrives at your shop.`);
       }
+    } catch (requestError) {
+      setFormError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to create purchase order.",
+      );
     } finally {
       setSaving(false);
     }
@@ -3004,29 +3037,150 @@ function App() {
     }
   };
 
-  const receivePurchase = async (purchaseId: number) => {
+  const sendPurchaseOrder = async (purchaseId: number) => {
     if (!session) return;
-    const headers = { Authorization: `Bearer ${session.token}` };
-    const response = await apiFetch(`/api/v1/purchases/${purchaseId}/receive`, {
+    setError("");
+    const response = await apiFetch(`/api/v1/purchases/${purchaseId}/send`, {
       method: "POST",
-      headers,
+      headers: {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+      },
+      body: JSON.stringify({}),
     });
     const result = (await response.json()) as {
       success?: boolean;
+      data?: { id: number; supplier?: { name: string } };
+      meta?: {
+        recipientEmail?: string | null;
+        emailDelivery?: { sent?: boolean; skipped?: boolean; error?: string } | null;
+      };
       error?: string | ApiErrorPayload;
     };
     if (!response.ok || !result.success) {
-      setError(extractErrorMessage(result, "Unable to receive purchase."));
+      setError(extractErrorMessage(result, "Unable to send purchase order."));
       return;
     }
 
-    const alertResponse = await apiFetch("/api/v1/alerts", { headers });
-    await refreshInventoryCollections(session.token);
-    setAlerts(
-      ((await alertResponse.json()) as { data: InventoryAlert[] }).data,
-    );
     await refreshPurchases();
     await refreshAuditLogs();
+    const supplierName = result.data?.supplier?.name ?? "supplier";
+    if (result.meta?.emailDelivery?.sent && result.meta.recipientEmail) {
+      setStatusNotice(`Purchase Order #${purchaseId} sent to ${result.meta.recipientEmail}.`);
+    } else {
+      setStatusNotice(`Purchase Order #${purchaseId} marked ORDERED for ${supplierName}.`);
+    }
+  };
+
+  const openReceiveOrderModal = (purchase: Purchase) => {
+    setFormError("");
+    setReceiveOrderForm({
+      purchaseId: purchase.id,
+      supplierName: purchase.supplier.name,
+      notes: "",
+      items: purchase.items.map((item) => ({
+        purchaseItemId: item.id,
+        medicineId: item.medicineId ?? item.medicine.id ?? 0,
+        medicineLabel: item.medicine.brandName
+          ? `${item.medicine.genericName} (${item.medicine.brandName})`
+          : item.medicine.genericName,
+        orderedQuantity: item.quantity,
+        batchNumber: item.batchNumber ?? "",
+        mfgDate: item.mfgDate ? item.mfgDate.slice(0, 10) : "",
+        expiryDate: item.expiryDate ? item.expiryDate.slice(0, 10) : "",
+        quantity: String(item.quantity),
+        purchasePrice:
+          item.purchasePrice !== null && item.purchasePrice !== undefined
+            ? String(item.purchasePrice)
+            : "",
+        sellingPrice:
+          item.sellingPrice !== null && item.sellingPrice !== undefined
+            ? String(item.sellingPrice)
+            : "",
+      })),
+    });
+  };
+
+  const updateReceiveOrderItem = (
+    index: number,
+    field: keyof Omit<ReceiveOrderLineForm, "purchaseItemId" | "medicineId" | "medicineLabel" | "orderedQuantity">,
+    value: string,
+  ) => {
+    setReceiveOrderForm((current) =>
+      current
+        ? {
+            ...current,
+            items: current.items.map((item, itemIndex) =>
+              itemIndex === index ? { ...item, [field]: value } : item,
+            ),
+          }
+        : null,
+    );
+  };
+
+  const handleReceiveOrderSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    if (!session || !receiveOrderForm) return;
+
+    setSaving(true);
+    setFormError("");
+    try {
+      const headers = {
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${session.token}`,
+      };
+      const response = await apiFetch(
+        `/api/v1/purchases/${receiveOrderForm.purchaseId}/receive`,
+        {
+          method: "POST",
+          headers,
+          body: JSON.stringify({
+            ...(receiveOrderForm.notes.trim()
+              ? { notes: receiveOrderForm.notes.trim() }
+              : {}),
+            items: receiveOrderForm.items.map((item) => ({
+              purchaseItemId: item.purchaseItemId,
+              ...(item.medicineId > 0 ? { medicineId: item.medicineId } : {}),
+              batchNumber: item.batchNumber,
+              mfgDate: item.mfgDate,
+              expiryDate: item.expiryDate,
+              quantity: Number(item.quantity),
+              purchasePrice: Number(item.purchasePrice),
+              sellingPrice: Number(item.sellingPrice),
+            })),
+          }),
+        },
+      );
+      const result = (await response.json()) as {
+        success?: boolean;
+        error?: string | ApiErrorPayload;
+      };
+      if (!response.ok || !result.success) {
+        throw new Error(
+          extractErrorMessage(result, "Unable to receive purchase order."),
+        );
+      }
+
+      const authHeaders = { Authorization: `Bearer ${session.token}` };
+      const alertResponse = await apiFetch("/api/v1/alerts", { headers: authHeaders });
+      await refreshInventoryCollections(session.token);
+      setAlerts(
+        ((await alertResponse.json()) as { data: InventoryAlert[] }).data,
+      );
+      await refreshPurchases();
+      await refreshAuditLogs();
+      const receivedId = receiveOrderForm.purchaseId;
+      setReceiveOrderForm(null);
+      setStatusNotice(`Purchase Order #${receivedId} accepted and added to stock.`);
+    } catch (requestError) {
+      setFormError(
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to receive purchase order.",
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   const acknowledgeAlert = async (alertId: number) => {
@@ -4289,15 +4443,6 @@ function App() {
                   New Purchase Order
                 </button>
               )}
-              {canReceiveStock && (
-                <button
-                  onClick={openCreateBatchForm}
-                  disabled={medicines.length === 0 || suppliers.length === 0}
-                  className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  Add Stock Batch
-                </button>
-              )}
               {canManageSuppliers && (
                 <button
                   onClick={openCreateSupplierForm}
@@ -4369,6 +4514,19 @@ function App() {
             type="button"
             onClick={() => setError("")}
             className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100"
+          >
+            Dismiss
+          </button>
+        </div>
+      )}
+
+      {statusNotice && (
+        <div role="status" className="mb-4 flex items-center justify-between gap-3 rounded-xl border border-teal-200 bg-teal-50 px-4 py-3 text-sm text-teal-800">
+          <span>{statusNotice}</span>
+          <button
+            type="button"
+            onClick={() => setStatusNotice("")}
+            className="rounded-lg border border-teal-200 bg-white px-2.5 py-1 text-xs font-semibold text-teal-800 hover:bg-teal-100"
           >
             Dismiss
           </button>
@@ -4489,7 +4647,7 @@ function App() {
                   Create Purchase Order
                 </h2>
                 <p className="mt-1 text-xs text-slate-500">
-                  Record a supplier order as a draft to receive later, or receive all items into stock immediately.
+                  Select supplier and ordered quantities to place an order. Batch numbers, dates, and pricing are added when the delivery arrives.
                 </p>
               </div>
               <button
@@ -4505,33 +4663,53 @@ function App() {
                 {formError}
               </p>
             )}
-            {formScanNotice && (
-              <p role="status" className="mb-4 rounded-xl border border-teal-200 bg-teal-50 p-3 text-xs text-teal-800">
-                {formScanNotice}
-              </p>
-            )}
-            <label className="block text-sm font-medium text-slate-600">
-              Supplier
-              <select
-                value={purchaseForm.supplierId}
-                onChange={(event) =>
-                  setPurchaseForm({ ...purchaseForm, supplierId: event.target.value })
-                }
-                className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
-                required
-              >
-                {suppliers.map((supplier) => (
-                  <option key={supplier.id} value={supplier.id}>
-                    {supplier.name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              <label className="block text-sm font-medium text-slate-600">
+                Supplier
+                <select
+                  value={purchaseForm.supplierId}
+                  onChange={(event) => {
+                    const nextSupplierId = event.target.value;
+                    const chosenSupplier = suppliers.find(
+                      (supplier) => String(supplier.id) === nextSupplierId,
+                    );
+                    setPurchaseForm({
+                      ...purchaseForm,
+                      supplierId: nextSupplierId,
+                      supplierEmail: getSupplierEmail(chosenSupplier),
+                    });
+                  }}
+                  className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
+                  required
+                >
+                  {suppliers.map((supplier) => (
+                    <option key={supplier.id} value={supplier.id}>
+                      {supplier.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="block text-sm font-medium text-slate-600">
+                Supplier email (optional)
+                <input
+                  type="email"
+                  value={purchaseForm.supplierEmail}
+                  onChange={(event) =>
+                    setPurchaseForm({
+                      ...purchaseForm,
+                      supplierEmail: event.target.value,
+                    })
+                  }
+                  placeholder="orders@supplier.com"
+                  className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
+                />
+              </label>
+            </div>
 
             <div className="mt-5 space-y-4">
               {purchaseForm.items.map((item, index) => (
                 <fieldset key={index} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
-                  <div className="mb-4 flex items-center justify-between">
+                  <div className="mb-3 flex items-center justify-between">
                     <legend className="font-semibold text-slate-900">Line item {index + 1}</legend>
                     {purchaseForm.items.length > 1 && (
                       <button
@@ -4564,28 +4742,8 @@ function App() {
                       </select>
                     </label>
                     <label className="text-sm font-medium text-slate-600">
-                      Batch number
-                      <input value={item.batchNumber} onChange={(event) => updatePurchaseItem(index, "batchNumber", event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2" required />
-                    </label>
-                    <label className="text-sm font-medium text-slate-600">
-                      Quantity received
+                      Quantity to order
                       <input type="number" min="1" value={item.quantity} onChange={(event) => updatePurchaseItem(index, "quantity", event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2" required />
-                    </label>
-                    <label className="text-sm font-medium text-slate-600">
-                      Manufacturing date
-                      <input type="date" value={item.mfgDate} onChange={(event) => updatePurchaseItem(index, "mfgDate", event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2" required />
-                    </label>
-                    <label className="text-sm font-medium text-slate-600">
-                      Expiry date
-                      <input type="date" value={item.expiryDate} onChange={(event) => updatePurchaseItem(index, "expiryDate", event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2" required />
-                    </label>
-                    <label className="text-sm font-medium text-slate-600">
-                      Purchase price per unit
-                      <input type="number" min="0" step="0.01" value={item.purchasePrice} onChange={(event) => updatePurchaseItem(index, "purchasePrice", event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2" required />
-                    </label>
-                    <label className="text-sm font-medium text-slate-600">
-                      Selling price per unit
-                      <input type="number" min="0" step="0.01" value={item.sellingPrice} onChange={(event) => updatePurchaseItem(index, "sellingPrice", event.target.value)} className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2" required />
                     </label>
                   </div>
                 </fieldset>
@@ -4597,13 +4755,13 @@ function App() {
                   items: [...current.items, emptyPurchaseLine(medicines[0] ? String(medicines[0].id) : "")],
                 }))}
                 disabled={purchaseForm.items.length >= 100}
-                className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-sm font-semibold text-teal-700 hover:bg-teal-50 disabled:opacity-50"
+                className="rounded-lg border border-teal-200 bg-teal-50 px-3 py-2 text-sm font-semibold text-teal-700 hover:bg-teal-100 disabled:opacity-50"
               >
                 Add line item
               </button>
             </div>
             <label className="block text-sm font-medium text-slate-600 mt-4">
-              Purchase notes
+              Order notes
               <textarea
                 value={purchaseForm.notes}
                 onChange={(event) =>
@@ -4612,6 +4770,7 @@ function App() {
                     notes: event.target.value,
                   })
                 }
+                placeholder="Delivery instructions or supplier PO reference..."
                 className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                 rows={2}
               />
@@ -4628,17 +4787,168 @@ function App() {
                 type="submit"
                 value="draft"
                 disabled={saving}
-                className="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-100 disabled:opacity-50"
+                className="rounded-lg border border-slate-300 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-800 hover:bg-slate-200 disabled:opacity-50"
               >
                 {saving ? "Saving..." : "Save as draft"}
               </button>
               <button
                 type="submit"
-                value="receive"
+                value="order"
                 disabled={saving}
                 className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
               >
-                {saving ? "Receiving..." : "Create and receive"}
+                {saving ? "Sending..." : "Send order to supplier"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {receiveOrderForm && (
+        <div
+          className="fixed inset-0 z-50 bg-slate-900/40 flex items-center justify-center p-4 sm:p-6"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setReceiveOrderForm(null);
+          }}
+        >
+          <form
+            onSubmit={handleReceiveOrderSubmit}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="receive-order-title"
+            className="max-h-[90vh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
+          >
+            <div className="flex items-center justify-between mb-5 border-b border-slate-200 pb-4">
+              <div>
+                <h2 id="receive-order-title" className="text-xl font-bold text-slate-900">
+                  Receive Order #{receiveOrderForm.purchaseId}
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Delivery from {receiveOrderForm.supplierName} — enter batch details, delivered quantities, and prices to add items to stock.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReceiveOrderForm(null)}
+                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              >
+                Close
+              </button>
+            </div>
+            {formError && (
+              <p role="alert" className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700">
+                {formError}
+              </p>
+            )}
+            <div className="space-y-4">
+              {receiveOrderForm.items.map((item, index) => (
+                <fieldset key={item.purchaseItemId} className="rounded-xl border border-slate-200 bg-slate-50 p-4">
+                  <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+                    <legend className="font-semibold text-slate-900">
+                      {item.medicineLabel}
+                    </legend>
+                    <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-600">
+                      Ordered: {item.orderedQuantity}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                    <label className="text-sm font-medium text-slate-600">
+                      Batch number
+                      <input
+                        value={item.batchNumber}
+                        onChange={(event) => updateReceiveOrderItem(index, "batchNumber", event.target.value)}
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
+                        required
+                      />
+                    </label>
+                    <label className="text-sm font-medium text-slate-600">
+                      Quantity received
+                      <input
+                        type="number"
+                        min="1"
+                        value={item.quantity}
+                        onChange={(event) => updateReceiveOrderItem(index, "quantity", event.target.value)}
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
+                        required
+                      />
+                    </label>
+                    <label className="text-sm font-medium text-slate-600">
+                      Manufacturing date
+                      <input
+                        type="date"
+                        value={item.mfgDate}
+                        onChange={(event) => updateReceiveOrderItem(index, "mfgDate", event.target.value)}
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
+                        required
+                      />
+                    </label>
+                    <label className="text-sm font-medium text-slate-600">
+                      Expiry date
+                      <input
+                        type="date"
+                        value={item.expiryDate}
+                        onChange={(event) => updateReceiveOrderItem(index, "expiryDate", event.target.value)}
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
+                        required
+                      />
+                    </label>
+                    <label className="text-sm font-medium text-slate-600">
+                      Purchase price per unit
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={item.purchasePrice}
+                        onChange={(event) => updateReceiveOrderItem(index, "purchasePrice", event.target.value)}
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
+                        required
+                      />
+                    </label>
+                    <label className="text-sm font-medium text-slate-600">
+                      Selling price per unit
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        value={item.sellingPrice}
+                        onChange={(event) => updateReceiveOrderItem(index, "sellingPrice", event.target.value)}
+                        className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
+                        required
+                      />
+                    </label>
+                  </div>
+                </fieldset>
+              ))}
+            </div>
+            <label className="block text-sm font-medium text-slate-600 mt-4">
+              Delivery / invoice notes (optional)
+              <textarea
+                value={receiveOrderForm.notes}
+                onChange={(event) =>
+                  setReceiveOrderForm({
+                    ...receiveOrderForm,
+                    notes: event.target.value,
+                  })
+                }
+                placeholder="Supplier invoice number, package condition, or partial delivery remarks..."
+                className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
+                rows={2}
+              />
+            </label>
+            <div className="flex flex-wrap justify-end gap-3 mt-6 pt-4 border-t border-slate-200">
+              <button
+                type="button"
+                onClick={() => setReceiveOrderForm(null)}
+                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving}
+                className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
+              >
+                {saving ? "Adding to stock..." : "Accept & Add Stock"}
               </button>
             </div>
           </form>
@@ -5094,6 +5404,18 @@ function App() {
                 }
                 className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
                 required
+              />
+            </label>
+            <label className="block text-sm font-medium text-slate-600 mb-4">
+              Supplier email (for purchase orders)
+              <input
+                type="email"
+                value={supplierForm.email}
+                onChange={(event) =>
+                  setSupplierForm({ ...supplierForm, email: event.target.value })
+                }
+                placeholder="orders@supplier.com"
+                className="mt-1.5 w-full border border-slate-200 bg-white text-slate-800 rounded-lg px-3 py-2"
               />
             </label>
             <label className="block text-sm font-medium text-slate-600">
@@ -7063,7 +7385,9 @@ function App() {
                           {supplier.name}
                         </td>
                         <td className="px-6 py-4 text-slate-600 text-sm">
-                          {supplier.contactInfo || "-"}
+                          {supplier.email
+                            ? `${supplier.email}${supplier.contactInfo ? ` · ${supplier.contactInfo}` : ""}`
+                            : supplier.contactInfo || "-"}
                         </td>
                         <td className="px-6 py-4 text-slate-600 text-sm">
                           {supplier._count?.batches ?? 0}
@@ -7274,14 +7598,34 @@ function App() {
                           {new Date(purchase.createdAt).toLocaleString()}
                         </td>
                         <td className="px-6 py-4 text-slate-600 text-sm">
-                          {purchase.status}
+                          <span
+                            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-semibold border ${
+                              purchase.status === "RECEIVED"
+                                ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                : purchase.status === "ORDERED"
+                                  ? "bg-sky-50 text-sky-700 border-sky-200"
+                                  : "bg-slate-100 text-slate-700 border-slate-200"
+                            }`}
+                          >
+                            {purchase.status}
+                          </span>
                         </td>
                         {canReceiveStock && (
-                          <td className="px-6 py-4 text-right">
+                          <td className="px-6 py-4 text-right space-x-3">
                             {purchase.status === "DRAFT" && (
                               <button
-                                onClick={() => void receivePurchase(purchase.id)}
-                                className="text-teal-700 hover:text-teal-700 font-medium"
+                                type="button"
+                                onClick={() => void sendPurchaseOrder(purchase.id)}
+                                className="text-slate-600 hover:text-teal-700 font-medium text-sm"
+                              >
+                                Send to supplier
+                              </button>
+                            )}
+                            {purchase.status !== "RECEIVED" && (
+                              <button
+                                type="button"
+                                onClick={() => openReceiveOrderModal(purchase)}
+                                className="text-teal-700 hover:text-teal-800 font-semibold text-sm"
                               >
                                 Receive order
                               </button>
@@ -7322,32 +7666,44 @@ function App() {
                   {visibleBatches.length}
                 </span>
               </div>
-              {batches.length > 0 && (
-                <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                {batches.length > 0 && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setBatchExpiryFilter("all")}
+                      className={`!min-h-0 !px-2.5 !py-1 rounded-md border text-xs font-medium ${
+                        batchExpiryFilter === "all"
+                          ? "border-teal-300 bg-teal-50 text-teal-700"
+                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      All ({batches.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBatchExpiryFilter("attention")}
+                      className={`!min-h-0 !px-2.5 !py-1 rounded-md border text-xs font-medium ${
+                        batchExpiryFilter === "attention"
+                          ? "border-amber-300 bg-amber-50 text-amber-800"
+                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      Expiring / Expired ({attentionBatchesCount})
+                    </button>
+                  </div>
+                )}
+                {canReceiveStock && (
                   <button
                     type="button"
-                    onClick={() => setBatchExpiryFilter("all")}
-                    className={`!min-h-0 !px-2.5 !py-1 rounded-md border text-xs font-medium ${
-                      batchExpiryFilter === "all"
-                        ? "border-teal-300 bg-teal-50 text-teal-700"
-                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                    }`}
+                    onClick={openCreateBatchForm}
+                    disabled={medicines.length === 0 || suppliers.length === 0}
+                    className="!min-h-0 !px-3 !py-1.5 rounded-lg border border-teal-200 bg-teal-50 text-xs font-semibold text-teal-800 transition hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    All ({batches.length})
+                    Add Stock Batch
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setBatchExpiryFilter("attention")}
-                    className={`!min-h-0 !px-2.5 !py-1 rounded-md border text-xs font-medium ${
-                      batchExpiryFilter === "attention"
-                        ? "border-amber-300 bg-amber-50 text-amber-800"
-                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                    }`}
-                  >
-                    Expiring / Expired ({attentionBatchesCount})
-                  </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
             <div className="overflow-x-auto overflow-y-auto max-h-[360px]">
               <table className="w-full text-left">

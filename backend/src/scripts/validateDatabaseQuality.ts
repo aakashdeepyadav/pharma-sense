@@ -18,11 +18,13 @@ async function validateDatabase() {
     prisma.purchaseItem.findMany({
       select: {
         id: true,
+        batchNumber: true,
         mfgDate: true,
         expiryDate: true,
         quantity: true,
         purchasePrice: true,
         sellingPrice: true,
+        purchase: { select: { status: true } },
       },
     }),
     prisma.stockTransaction.findMany({
@@ -35,9 +37,14 @@ async function validateDatabase() {
     sellingPrice: batch.sellingPrice.toNumber(),
   }));
   const purchaseItems = purchaseItemRows.map((item) => ({
-    ...item,
-    purchasePrice: item.purchasePrice.toNumber(),
-    sellingPrice: item.sellingPrice.toNumber(),
+    id: item.id,
+    purchaseStatus: item.purchase.status,
+    batchNumber: item.batchNumber,
+    mfgDate: item.mfgDate,
+    expiryDate: item.expiryDate,
+    quantity: item.quantity,
+    purchasePrice: item.purchasePrice?.toNumber() ?? null,
+    sellingPrice: item.sellingPrice?.toNumber() ?? null,
   }));
   const quality = inspectInventoryQuality(batches, purchaseItems, transactions);
   const report = {

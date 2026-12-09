@@ -60,12 +60,25 @@ export const medicineQuerySchema = z.object({
   sortOrder: z.enum(['asc', 'desc']).default('asc'),
 });
 
+const optionalEmailSchema = z.preprocess(
+  (value) => (typeof value === 'string' && value.trim().length === 0 ? undefined : value),
+  z.string().trim().email().max(254).transform((value) => value.toLowerCase()).optional(),
+);
+
 export const supplierSchema = z.object({
   name: z.string().trim().min(1).max(150),
+  email: optionalEmailSchema,
   contactInfo: z.string().trim().max(300).optional(),
 });
 
-export const supplierUpdateSchema = supplierSchema.partial();
+export const supplierUpdateSchema = z.object({
+  name: z.string().trim().min(1).max(150).optional(),
+  email: z.preprocess(
+    (value) => (typeof value === 'string' && value.trim().length === 0 ? null : value),
+    z.string().trim().email().max(254).transform((value) => value.toLowerCase()).nullable().optional(),
+  ),
+  contactInfo: z.string().trim().max(300).optional(),
+});
 
 export const userCreateSchema = z.object({
   name: z.string().trim().min(1).max(150),
@@ -208,8 +221,63 @@ export const forecastMlRetrainSchema = z.object({
   exportOperational: z.boolean().default(true),
 });
 
+const optionalTrimmedText = (max: number) => z.preprocess(
+  (value) => (typeof value === 'string' && value.trim().length === 0 ? undefined : value),
+  z.string().trim().min(1).max(max).optional(),
+);
+
+const optionalDateSchema = z.preprocess(
+  (value) => (value === '' || value === null || value === undefined ? undefined : value),
+  z.coerce.date().optional(),
+);
+
+const optionalMoneySchema = z.preprocess(
+  (value) => (value === '' || value === null || value === undefined ? undefined : value),
+  moneySchema.optional(),
+);
+
 const purchaseItemSchema = z.object({
   medicineId: z.coerce.number().int().positive(),
+  batchNumber: optionalTrimmedText(100),
+  mfgDate: optionalDateSchema,
+  expiryDate: optionalDateSchema,
+  quantity: z.coerce.number().int().positive().max(2_147_483_647),
+  purchasePrice: optionalMoneySchema,
+  sellingPrice: optionalMoneySchema,
+}).superRefine((value, context) => {
+  const hasMfg = value.mfgDate !== undefined;
+  const hasExp = value.expiryDate !== undefined;
+  if (hasMfg !== hasExp) {
+    context.addIssue({
+      code: 'custom',
+      message: 'Provide both manufacturing and expiry dates, or leave both blank until delivery',
+      path: [hasMfg ? 'expiryDate' : 'mfgDate'],
+    });
+  } else if (value.mfgDate && value.expiryDate && value.expiryDate <= value.mfgDate) {
+    context.addIssue({
+      code: 'custom',
+      message: 'Expiry date must be after manufacturing date',
+      path: ['expiryDate'],
+    });
+  }
+});
+
+export const purchaseSchema = z.object({
+  supplierId: z.coerce.number().int().positive(),
+  status: z.enum(['DRAFT', 'ORDERED']).default('DRAFT'),
+  supplierEmail: optionalEmailSchema,
+  notes: z.string().trim().max(500).optional(),
+  items: z.array(purchaseItemSchema).min(1).max(100),
+});
+
+export const sendPurchaseSchema = z.object({
+  supplierEmail: optionalEmailSchema,
+  notes: z.string().trim().max(500).optional(),
+}).optional().default({});
+
+const receivePurchaseItemSchema = z.object({
+  purchaseItemId: z.coerce.number().int().positive().optional(),
+  medicineId: z.coerce.number().int().positive().optional(),
   batchNumber: z.string().trim().min(1).max(100),
   mfgDate: z.coerce.date(),
   expiryDate: z.coerce.date(),
@@ -221,11 +289,10 @@ const purchaseItemSchema = z.object({
   path: ['expiryDate'],
 });
 
-export const purchaseSchema = z.object({
-  supplierId: z.coerce.number().int().positive(),
+export const receivePurchaseSchema = z.object({
   notes: z.string().trim().max(500).optional(),
-  items: z.array(purchaseItemSchema).min(1).max(100),
-});
+  items: z.array(receivePurchaseItemSchema).min(1).max(100).optional(),
+}).optional().default({});
 
 export const purchaseListQuerySchema = z.object({
   page: z.coerce.number().int().min(1).default(1),

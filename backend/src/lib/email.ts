@@ -479,3 +479,84 @@ export async function sendSecurityAlertEmail(
     fetchImpl,
   );
 }
+
+export function extractEmailAddress(
+  supplier: { email?: string | null; contactInfo?: string | null },
+): string | null {
+  const direct = supplier.email?.trim();
+  if (direct && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(direct)) {
+    return direct.toLowerCase();
+  }
+  const contact = supplier.contactInfo ?? '';
+  const match = contact.match(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i);
+  return match ? match[0].toLowerCase() : null;
+}
+
+export type PurchaseOrderEmailInput = {
+  purchaseId: number;
+  pharmacyName: string;
+  supplierName: string;
+  supplierEmail: string;
+  orderedByName: string;
+  notes?: string | null;
+  items: Array<{
+    medicineName: string;
+    brandName?: string | null;
+    unit: string;
+    quantity: number;
+  }>;
+};
+
+export async function sendPurchaseOrderEmail(
+  input: PurchaseOrderEmailInput,
+  fetchImpl: typeof fetch = fetch,
+): Promise<EmailSendResult> {
+  const safePharmacy = escapeHtml(input.pharmacyName);
+  const safeSupplier = escapeHtml(input.supplierName);
+  const safeOrderedBy = escapeHtml(input.orderedByName);
+  const safeNotes = input.notes?.trim() ? escapeHtml(input.notes.trim()) : '';
+
+  const rowsHtml = input.items
+    .map((item) => {
+      const label = item.brandName
+        ? `${escapeHtml(item.medicineName)} (${escapeHtml(item.brandName)})`
+        : escapeHtml(item.medicineName);
+      return `
+        <tr>
+          <td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:13px;">${label}</td>
+          <td style="padding:8px 12px;border-bottom:1px solid #e2e8f0;font-size:13px;text-align:right;font-weight:600;">${item.quantity} ${escapeHtml(item.unit)}</td>
+        </tr>
+      `;
+    })
+    .join('');
+
+  const body = renderBrandedEmail({
+    heading: `Purchase Order #${input.purchaseId}`,
+    bodyHtml: `
+      <p style="margin:0 0 14px;">Hello <strong>${safeSupplier}</strong>,</p>
+      <p style="margin:0 0 18px;"><strong>${safePharmacy}</strong> has placed Purchase Order <strong>#${input.purchaseId}</strong> (ordered by ${safeOrderedBy}). Please confirm availability and expected delivery.</p>
+      <table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;margin-bottom:18px;border-collapse:collapse;">
+        <thead>
+          <tr style="background:#f1f5f9;">
+            <th style="padding:8px 12px;text-align:left;font-size:12px;color:#475569;text-transform:uppercase;">Medicine</th>
+            <th style="padding:8px 12px;text-align:right;font-size:12px;color:#475569;text-transform:uppercase;">Quantity</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${rowsHtml}
+        </tbody>
+      </table>
+      ${safeNotes ? `<p style="margin:0 0 14px;font-size:13px;color:#334155;"><strong>Notes:</strong> ${safeNotes}</p>` : ''}
+      <p style="margin:0;font-size:12px;color:#64748b;">Please include batch numbers, manufacturing dates, expiry dates, and unit pricing on the delivery invoice.</p>
+    `,
+  });
+
+  return sendEmail(
+    {
+      to: input.supplierEmail,
+      subject: `${input.pharmacyName} — Purchase Order #${input.purchaseId}`,
+      body,
+    },
+    fetchImpl,
+  );
+}
