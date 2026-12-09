@@ -18,7 +18,29 @@ import {
   passwordResetConfirmSchema,
   profileUpdateSchema,
 } from '../validation/schemas';
-import { getFrontendBaseUrl, isEmailConfigured, sendPasswordResetEmail } from '../lib/email';
+import {
+  getFrontendBaseUrl,
+  isEmailConfigured,
+  sendPasswordResetEmail,
+  sendSecurityAlertEmail,
+} from '../lib/email';
+
+function notifySecurityEvent(
+  req: Request,
+  user: { id: number; name: string; email: string },
+  eventTitle: string,
+  summary: string,
+) {
+  if (!isEmailConfigured()) return;
+  const loginUrl = getFrontendBaseUrl(req.header('origin'));
+  void sendSecurityAlertEmail({
+    name: user.name,
+    email: user.email,
+    eventTitle,
+    summary,
+    loginUrl,
+  }).catch(() => undefined);
+}
 import { countRemainingRecoveryCodes, parseUserPreferences } from '../lib/settings';
 import {
   createTotpUri,
@@ -243,6 +265,12 @@ router.post('/mfa/confirm', async (req: Request, res: Response) => {
       return;
     }
     mfaAttempts.delete(String(user.id));
+    notifySecurityEvent(
+      req,
+      user,
+      'Two-Factor Authentication Enabled',
+      'Authenticator two-factor authentication (2FA) has been enabled on your PharmaSense account.',
+    );
 
     res.json({
       success: true,
@@ -368,6 +396,11 @@ router.patch('/me', requireAuth, async (req: AuthenticatedRequest, res: Response
       }
     }
 
+    const previousUser = await prisma.user.findUnique({
+      where: { id: req.user!.id },
+      select: { email: true },
+    });
+
     const user = await prisma.$transaction(async (database) => {
       const current = await database.user.findUnique({
         where: { id: req.user!.id },
@@ -407,6 +440,15 @@ router.patch('/me', requireAuth, async (req: AuthenticatedRequest, res: Response
       });
       return updated;
     });
+
+    if (previousUser && result.data.email && result.data.email !== previousUser.email) {
+      notifySecurityEvent(
+        req,
+        { id: user.id, name: user.name, email: previousUser.email },
+        'Sign-in Email Address Changed',
+        `Your PharmaSense account email was changed from ${previousUser.email} to ${user.email}.`,
+      );
+    }
 
     res.json({
       success: true,
@@ -469,7 +511,7 @@ router.post('/mfa/enroll/confirm', requireAuth, async (req: AuthenticatedRequest
     }
     const user = await prisma.user.findUnique({
       where: { id: req.user!.id },
-      select: { id: true, active: true, mfaEnabled: true, mfaSecretEncrypted: true },
+      select: { id: true, name: true, email: true, active: true, mfaEnabled: true, mfaSecretEncrypted: true },
     });
     if (!user || !user.active || user.mfaEnabled || !user.mfaSecretEncrypted) {
       res.status(409).json({ success: false, error: 'Start two-factor authentication setup before confirming a code' });
@@ -504,6 +546,12 @@ router.post('/mfa/enroll/confirm', requireAuth, async (req: AuthenticatedRequest
       return;
     }
     mfaAttempts.delete(String(user.id));
+    notifySecurityEvent(
+      req,
+      user,
+      'Two-Factor Authentication Enabled',
+      'Authenticator two-factor authentication (2FA) has been enabled on your PharmaSense account.',
+    );
     res.json({
       success: true,
       data: {
@@ -527,7 +575,7 @@ router.post('/mfa/recovery-codes/regenerate', requireAuth, async (req: Authentic
   try {
     const user = await prisma.user.findUnique({
       where: { id: req.user!.id },
-      select: { id: true, passwordHash: true, mfaEnabled: true },
+      select: { id: true, name: true, email: true, passwordHash: true, mfaEnabled: true },
     });
     if (!user || !(await bcrypt.compare(input.data.currentPassword, user.passwordHash))) {
       res.status(401).json({ success: false, error: 'Current password is incorrect' });
@@ -548,6 +596,13 @@ router.post('/mfa/recovery-codes/regenerate', requireAuth, async (req: Authentic
         data: { userId: user.id, action: 'AUTH_MFA_RECOVERY_REGENERATED', entity: 'User', entityId: user.id },
       });
     });
+
+    notifySecurityEvent(
+      req,
+      user,
+      'Two-Factor Recovery Codes Regenerated',
+      'New single-use two-factor recovery codes were generated for your PharmaSense account. Any previous unused codes are now invalid.',
+    );
 
     res.json({
       success: true,
@@ -605,6 +660,13 @@ router.post('/mfa/disable', requireAuth, async (req: AuthenticatedRequest, res: 
         data: { userId: user.id, action: 'AUTH_MFA_DISABLED', entity: 'User', entityId: user.id },
       });
     });
+
+    notifySecurityEvent(
+      req,
+      user,
+      'Two-Factor Authentication Disabled',
+      'Two-factor authentication (2FA) was disabled on your PharmaSense account.',
+    );
 
     res.json({
       success: true,
@@ -664,7 +726,7 @@ router.post('/change-password', requireAuth, async (req: AuthenticatedRequest, r
   try {
     const user = await prisma.user.findUnique({
       where: { id: req.user!.id },
-      select: { passwordHash: true },
+      select: { id: true, name: true, email: true, passwordHash: true },
     });
     if (!user || !(await bcrypt.compare(result.data.currentPassword, user.passwordHash))) {
       res.status(401).json({ success: false, error: 'Current password is incorrect' });
@@ -690,6 +752,12 @@ router.post('/change-password', requireAuth, async (req: AuthenticatedRequest, r
     const authorization = req.header('authorization');
     const token = authorization?.startsWith('Bearer ') ? authorization.slice(7) : undefined;
     if (token) await revokeAccessToken(token);
+    notifySecurityEvent(
+      req,
+      user,
+      'Password Changed',
+      'Your PharmaSense account password was changed and all active sessions were signed out.',
+    );
     res.json({ success: true, data: { passwordChanged: true } });
   } catch {
     sendApiError(res, 503, 'PASSWORD_CHANGE_FAILED', 'Unable to change password');
@@ -785,7 +853,7 @@ router.post('/reset-password', async (req: Request, res: Response) => {
   try {
     const user = await prisma.user.findUnique({
       where: { id: challenge.userId },
-      select: { id: true, email: true, active: true, sessionVersion: true },
+      select: { id: true, name: true, email: true, active: true, sessionVersion: true },
     });
     if (!user || !user.active || user.sessionVersion !== challenge.sessionVersion) {
       sendApiError(res, 401, 'INVALID_RESET_TOKEN', 'This password reset link is invalid, expired, or already used');
@@ -814,6 +882,13 @@ router.post('/reset-password', async (req: Request, res: Response) => {
       sendApiError(res, 409, 'INVALID_RESET_TOKEN', 'This password reset link has already been used');
       return;
     }
+
+    notifySecurityEvent(
+      req,
+      user,
+      'Password Reset Completed',
+      'Your PharmaSense account password was updated using a password reset link.',
+    );
 
     res.json({
       success: true,

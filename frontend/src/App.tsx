@@ -2367,6 +2367,15 @@ function App() {
             reason?: string;
             error?: string;
           };
+          notifications?: Array<{
+            event: string;
+            delivery: {
+              sent?: boolean;
+              skipped?: boolean;
+              reason?: string;
+              error?: string;
+            };
+          }>;
         };
         error?: string | ApiErrorPayload;
       };
@@ -2374,6 +2383,12 @@ function App() {
         throw new Error(extractErrorMessage(result, "Unable to save user."));
       }
 
+      const notificationLabels: Record<string, string> = {
+        role_changed: "role change",
+        account_deactivated: "deactivation",
+        account_reactivated: "reactivation",
+        email_changed: "email change",
+      };
       let emailNotice: { tone: "success" | "warning" | "error"; message: string } | null = null;
       if (!editingUser && result.meta?.emailDelivery) {
         const delivery = result.meta.emailDelivery;
@@ -2386,6 +2401,24 @@ function App() {
               tone: "warning",
               message: `User created, but the credential email was not sent (${delivery.reason ?? delivery.error ?? "email unavailable"}).`,
             };
+      } else if (editingUser && result.meta?.notifications && result.meta.notifications.length > 0) {
+        const sentEvents = result.meta.notifications
+          .filter((item) => item.delivery.sent)
+          .map((item) => notificationLabels[item.event] ?? item.event);
+        const failedItems = result.meta.notifications.filter((item) => !item.delivery.sent);
+        if (failedItems.length === 0) {
+          emailNotice = {
+            tone: "success",
+            message: `User updated. Notification email sent for ${sentEvents.join(", ")}.`,
+          };
+        } else {
+          const reason = failedItems[0].delivery.reason ?? failedItems[0].delivery.error ?? "email unavailable";
+          const failedLabels = failedItems.map((item) => notificationLabels[item.event] ?? item.event);
+          emailNotice = {
+            tone: "warning",
+            message: `User updated, but ${failedLabels.join(", ")} notification email was not sent (${reason}).`,
+          };
+        }
       }
 
       if (editingUser && userForm.password.trim().length > 0) {
@@ -2419,14 +2452,17 @@ function App() {
         }
         const delivery = passwordResult.meta?.emailDelivery;
         if (delivery) {
-          emailNotice = delivery.sent
+          const passwordMessage = delivery.sent
+            ? `Password updated and reset email sent to ${userForm.email}.`
+            : `Password updated, but the email was not sent (${delivery.reason ?? delivery.error ?? "email unavailable"}).`;
+          emailNotice = emailNotice
             ? {
-                tone: "success",
-                message: `Password updated and reset email sent to ${userForm.email}.`,
+                tone: emailNotice.tone === "warning" || !delivery.sent ? "warning" : "success",
+                message: `${emailNotice.message} ${passwordMessage}`,
               }
             : {
-                tone: "warning",
-                message: `Password updated, but the email was not sent (${delivery.reason ?? delivery.error ?? "email unavailable"}).`,
+                tone: delivery.sent ? "success" : "warning",
+                message: passwordMessage,
               };
         }
       }
@@ -2488,20 +2524,110 @@ function App() {
     if (!currentPassword) return;
     setSaving(true);
     setFormError("");
+    setUserActionNotice(null);
     try {
       const response = await apiFetch(`/api/v1/users/${editingUser.id}/reset-mfa`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.token}` },
         body: JSON.stringify({ currentPassword }),
       });
-      const result = (await response.json()) as { success?: boolean; error?: string | ApiErrorPayload };
+      const result = (await response.json()) as {
+        success?: boolean;
+        meta?: {
+          emailDelivery?: {
+            sent?: boolean;
+            skipped?: boolean;
+            reason?: string;
+            error?: string;
+          };
+        };
+        error?: string | ApiErrorPayload;
+      };
       if (!response.ok || !result.success) throw new Error(extractErrorMessage(result, "Unable to reset user MFA."));
       await refreshUserAdministration();
       await refreshAuditLogs();
+      const delivery = result.meta?.emailDelivery;
+      if (delivery) {
+        setUserActionNotice(
+          delivery.sent
+            ? {
+                tone: "success",
+                message: `MFA reset for ${editingUser.name} and notification email sent to ${editingUser.email}.`,
+              }
+            : {
+                tone: "warning",
+                message: `MFA reset for ${editingUser.name}, but the email was not sent (${delivery.reason ?? delivery.error ?? "email unavailable"}).`,
+              },
+        );
+      }
       setUserFormOpen(false);
       setEditingUser(null);
     } catch (requestError) {
       setFormError(requestError instanceof Error ? requestError.message : "Unable to reset user MFA.");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleDeleteUser = async (user: ManagedUser) => {
+    if (!session || user.id === session.user.id) return;
+    if (
+      !window.confirm(
+        `Delete user ${user.name} (${user.email})? Accounts with inventory or audit history cannot be deleted, and a confirmation email will be sent.`,
+      )
+    ) {
+      return;
+    }
+    setSaving(true);
+    setFormError("");
+    setUserActionNotice(null);
+    try {
+      const response = await apiFetch(`/api/v1/users/${user.id}`, {
+        method: "DELETE",
+        headers: { Authorization: `Bearer ${session.token}` },
+      });
+      const result = (await response.json()) as {
+        success?: boolean;
+        meta?: {
+          emailDelivery?: {
+            sent?: boolean;
+            skipped?: boolean;
+            reason?: string;
+            error?: string;
+          };
+        };
+        error?: string | ApiErrorPayload;
+      };
+      if (!response.ok || !result.success) {
+        throw new Error(extractErrorMessage(result, "Unable to delete user."));
+      }
+      await refreshUserAdministration();
+      await refreshAuditLogs();
+      const delivery = result.meta?.emailDelivery;
+      setUserActionNotice(
+        delivery?.sent
+          ? {
+              tone: "success",
+              message: `User ${user.name} deleted and notification email sent to ${user.email}.`,
+            }
+          : {
+              tone: delivery ? "warning" : "success",
+              message: delivery
+                ? `User ${user.name} deleted, but the notification email was not sent (${delivery.reason ?? delivery.error ?? "email unavailable"}).`
+                : `User ${user.name} deleted.`,
+            },
+      );
+      if (editingUser?.id === user.id) {
+        setUserFormOpen(false);
+        setEditingUser(null);
+      }
+    } catch (requestError) {
+      const message =
+        requestError instanceof Error
+          ? requestError.message
+          : "Unable to delete user.";
+      setUserActionNotice({ tone: "error", message });
+      if (userFormOpen) setFormError(message);
     } finally {
       setSaving(false);
     }
@@ -4875,25 +5001,39 @@ function App() {
                 </span>
               </div>
             </div>
-            <div className="mt-6 flex justify-end gap-3 border-t border-slate-200 pt-4">
-              <button
-                type="button"
-                onClick={() => setUserFormOpen(false)}
-                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saving || managedRoles.length === 0}
-                className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {saving
-                  ? "Saving..."
-                  : editingUser
-                    ? "Save changes"
-                    : "Create user"}
-              </button>
+            <div className="mt-6 flex items-center justify-between gap-3 border-t border-slate-200 pt-4">
+              <div>
+                {editingUser && editingUser.id !== session.user.id && (
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => void handleDeleteUser(editingUser)}
+                    className="rounded-lg border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-semibold text-rose-700 hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    Delete user
+                  </button>
+                )}
+              </div>
+              <div className="flex justify-end gap-3">
+                <button
+                  type="button"
+                  onClick={() => setUserFormOpen(false)}
+                  className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={saving || managedRoles.length === 0}
+                  className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
+                >
+                  {saving
+                    ? "Saving..."
+                    : editingUser
+                      ? "Save changes"
+                      : "Create user"}
+                </button>
+              </div>
             </div>
           </form>
         </div>
@@ -7052,6 +7192,14 @@ function App() {
                               className="font-medium text-teal-700 hover:text-teal-700"
                             >
                               Edit
+                            </button>
+                            <button
+                              type="button"
+                              disabled={user.id === session.user.id || saving}
+                              onClick={() => void handleDeleteUser(user)}
+                              className="text-xs font-semibold text-rose-600 hover:text-rose-700 disabled:cursor-not-allowed disabled:opacity-40"
+                            >
+                              Delete
                             </button>
                           </td>
                         </tr>

@@ -3,7 +3,12 @@ import { describe, it } from 'node:test';
 import {
   escapeHtml,
   getFrontendBaseUrl,
+  sendAccountDeletedEmail,
+  sendAccountRoleChangedEmail,
+  sendAccountStatusChangedEmail,
   sendEmail,
+  sendMfaResetByAdminEmail,
+  sendSecurityAlertEmail,
   sendWelcomeUserEmail,
 } from './email';
 
@@ -125,6 +130,101 @@ describe('SendCorex email utility', () => {
       else process.env.FRONTEND_URLS = previousUrls;
       if (previousAppUrl === undefined) delete process.env.APP_URL;
       else process.env.APP_URL = previousAppUrl;
+    }
+  });
+
+  it('formats role-change, status-change, deletion, MFA reset, and security alert emails safely', async () => {
+    const previous = process.env.CorexAPI;
+    process.env.CorexAPI = 'corex-test-secret-key';
+
+    const sentPayloads: Array<{ to: string; subject: string; body: string }> = [];
+    const mockFetch: typeof fetch = async (_input, init) => {
+      sentPayloads.push(JSON.parse(String(init?.body ?? '{}')) as { to: string; subject: string; body: string });
+      return new Response(JSON.stringify({ messageId: `msg-${sentPayloads.length}` }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    };
+
+    try {
+      await sendAccountRoleChangedEmail(
+        {
+          name: 'Alex <Tech>',
+          email: 'alex@pharmasense.tech',
+          previousRole: 'Staff',
+          newRole: 'Pharmacist',
+          loginUrl: 'https://app.pharmasense.tech',
+        },
+        mockFetch,
+      );
+      await sendAccountStatusChangedEmail(
+        {
+          name: 'Alex',
+          email: 'alex@pharmasense.tech',
+          active: false,
+          loginUrl: 'https://app.pharmasense.tech',
+        },
+        mockFetch,
+      );
+      await sendAccountStatusChangedEmail(
+        {
+          name: 'Alex',
+          email: 'alex@pharmasense.tech',
+          active: true,
+          loginUrl: 'https://app.pharmasense.tech',
+        },
+        mockFetch,
+      );
+      await sendAccountDeletedEmail(
+        {
+          name: 'Alex & Co',
+          email: 'alex@pharmasense.tech',
+        },
+        mockFetch,
+      );
+      await sendMfaResetByAdminEmail(
+        {
+          name: 'Alex',
+          email: 'alex@pharmasense.tech',
+          loginUrl: 'https://app.pharmasense.tech',
+        },
+        mockFetch,
+      );
+      await sendSecurityAlertEmail(
+        {
+          name: 'Alex',
+          email: 'old@pharmasense.tech',
+          eventTitle: 'Password Changed',
+          summary: 'Your password was updated successfully.',
+          loginUrl: 'https://app.pharmasense.tech',
+        },
+        mockFetch,
+      );
+
+      assert.equal(sentPayloads.length, 6);
+      assert.equal(sentPayloads[0].subject, 'Your PharmaSense role was changed to Pharmacist');
+      assert.ok(sentPayloads[0].body.includes('Alex &lt;Tech&gt;'));
+      assert.ok(sentPayloads[0].body.includes('Staff'));
+      assert.ok(sentPayloads[0].body.includes('Pharmacist'));
+
+      assert.equal(sentPayloads[1].subject, 'Your PharmaSense account has been deactivated');
+      assert.ok(sentPayloads[1].body.includes('deactivated'));
+
+      assert.equal(sentPayloads[2].subject, 'Your PharmaSense account has been reactivated');
+      assert.ok(sentPayloads[2].body.includes('reactivated'));
+
+      assert.equal(sentPayloads[3].subject, 'Your PharmaSense account has been deleted');
+      assert.ok(sentPayloads[3].body.includes('Alex &amp; Co'));
+
+      assert.equal(sentPayloads[4].subject, 'Two-factor authentication reset on your PharmaSense account');
+      assert.ok(sentPayloads[4].body.includes('two-factor authentication'));
+
+      assert.equal(sentPayloads[5].to, 'old@pharmasense.tech');
+      assert.equal(sentPayloads[5].subject, 'PharmaSense security alert: Password Changed');
+      assert.ok(sentPayloads[5].body.includes('Your password was updated successfully.'));
+    } finally {
+      if (previous === undefined) delete process.env.CorexAPI;
+      else process.env.CorexAPI = previous;
     }
   });
 });

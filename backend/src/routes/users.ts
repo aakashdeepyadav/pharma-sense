@@ -4,7 +4,42 @@ import { z } from 'zod';
 import { Prisma } from '@prisma/client';
 import prisma from '../lib/prisma';
 import { AuthenticatedRequest, createAuthenticationChallenge, requireRoles } from '../auth';
-import { getFrontendBaseUrl, sendPasswordResetEmail, sendWelcomeUserEmail } from '../lib/email';
+import {
+  getFrontendBaseUrl,
+  sendAccountDeletedEmail,
+  sendAccountRoleChangedEmail,
+  sendAccountStatusChangedEmail,
+  sendMfaResetByAdminEmail,
+  sendPasswordResetEmail,
+  sendSecurityAlertEmail,
+  sendWelcomeUserEmail,
+  type EmailSendResult,
+} from '../lib/email';
+
+async function recordEmailDeliveryAudit(
+  actorUserId: number,
+  targetUserId: number,
+  sentAction: string,
+  failedAction: string,
+  email: string,
+  delivery: EmailSendResult,
+  extraDetails: Record<string, unknown> = {},
+) {
+  if (delivery.skipped) return;
+  await prisma.auditLog.create({
+    data: {
+      userId: actorUserId,
+      action: delivery.sent ? sentAction : failedAction,
+      entity: 'User',
+      entityId: targetUserId,
+      details: JSON.stringify(
+        delivery.sent
+          ? { email, ...extraDetails }
+          : { email, ...extraDetails, error: delivery.error },
+      ),
+    },
+  }).catch(() => undefined);
+}
 import { sendApiError } from '../lib/api';
 import { userCreateSchema, userPasswordResetSchema, userUpdateSchema } from '../validation/schemas';
 
@@ -146,7 +181,7 @@ router.patch('/:id', requireRoles('Admin'), async (req: AuthenticatedRequest, re
   }
 
   try {
-    const updatedUser = await prisma.$transaction(async (database) => {
+    const updated = await prisma.$transaction(async (database) => {
       const existingUser = await database.user.findUnique({
         where: { id },
         include: { role: true },
@@ -160,6 +195,8 @@ router.patch('/:id', requireRoles('Admin'), async (req: AuthenticatedRequest, re
 
       const deactivatingUser = existingUser.active && result.data.active === false;
       const roleChanged = targetRole.id !== existingUser.roleId;
+      const statusChanged = result.data.active !== undefined && result.data.active !== existingUser.active;
+      const emailChanged = result.data.email !== undefined && result.data.email !== existingUser.email;
       const removingAdmin = existingUser.role.name === 'Admin' && (
         targetRole.name !== 'Admin' || deactivatingUser
       );
@@ -193,9 +230,84 @@ router.patch('/:id', requireRoles('Admin'), async (req: AuthenticatedRequest, re
           details: JSON.stringify(result.data),
         },
       });
-      return user;
+      return {
+        user,
+        previousEmail: existingUser.email,
+        previousRole: existingUser.role.name,
+        roleChanged,
+        statusChanged,
+        emailChanged,
+      };
     }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
-    res.json({ success: true, data: updatedUser });
+
+    const loginUrl = getFrontendBaseUrl(req.header('origin'));
+    const notifications: Array<{ event: string; delivery: EmailSendResult }> = [];
+
+    if (updated.statusChanged) {
+      const statusDelivery = await sendAccountStatusChangedEmail({
+        name: updated.user.name,
+        email: updated.user.email,
+        active: updated.user.active,
+        loginUrl,
+      });
+      notifications.push({ event: updated.user.active ? 'account_reactivated' : 'account_deactivated', delivery: statusDelivery });
+      await recordEmailDeliveryAudit(
+        req.user!.id,
+        updated.user.id,
+        'USER_STATUS_EMAIL_SENT',
+        'USER_STATUS_EMAIL_FAILED',
+        updated.user.email,
+        statusDelivery,
+        { active: updated.user.active },
+      );
+    }
+
+    if (updated.roleChanged && updated.user.active) {
+      const roleDelivery = await sendAccountRoleChangedEmail({
+        name: updated.user.name,
+        email: updated.user.email,
+        previousRole: updated.previousRole,
+        newRole: updated.user.role.name,
+        loginUrl,
+      });
+      notifications.push({ event: 'role_changed', delivery: roleDelivery });
+      await recordEmailDeliveryAudit(
+        req.user!.id,
+        updated.user.id,
+        'USER_ROLE_CHANGED_EMAIL_SENT',
+        'USER_ROLE_CHANGED_EMAIL_FAILED',
+        updated.user.email,
+        roleDelivery,
+        { previousRole: updated.previousRole, newRole: updated.user.role.name },
+      );
+    }
+
+    if (updated.emailChanged) {
+      const emailChangeDelivery = await sendSecurityAlertEmail({
+        name: updated.user.name,
+        email: updated.previousEmail,
+        eventTitle: 'Sign-in Email Address Changed',
+        summary: `An administrator changed the sign-in email address on your PharmaSense account from ${updated.previousEmail} to ${updated.user.email}.`,
+        loginUrl,
+      });
+      notifications.push({ event: 'email_changed', delivery: emailChangeDelivery });
+      await recordEmailDeliveryAudit(
+        req.user!.id,
+        updated.user.id,
+        'USER_EMAIL_CHANGED_NOTICE_SENT',
+        'USER_EMAIL_CHANGED_NOTICE_FAILED',
+        updated.previousEmail,
+        emailChangeDelivery,
+        { newEmail: updated.user.email },
+      );
+    }
+
+    const lastDelivery = notifications[notifications.length - 1]?.delivery;
+    res.json({
+      success: true,
+      data: updated.user,
+      ...(notifications.length > 0 ? { meta: { emailDelivery: lastDelivery, notifications } } : {}),
+    });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
       res.status(409).json({ success: false, error: 'A user with this email already exists' });
@@ -405,9 +517,123 @@ router.post('/:id/reset-mfa', requireRoles('Admin'), async (req: AuthenticatedRe
       });
       return updated;
     });
-    res.json({ success: true, data: user });
+    const loginUrl = getFrontendBaseUrl(req.header('origin'));
+    const emailDelivery = user.active
+      ? await sendMfaResetByAdminEmail({
+          name: user.name,
+          email: user.email,
+          loginUrl,
+        })
+      : { sent: false as const, skipped: true as const, reason: 'User account is inactive' };
+    await recordEmailDeliveryAudit(
+      req.user!.id,
+      user.id,
+      'USER_MFA_RESET_EMAIL_SENT',
+      'USER_MFA_RESET_EMAIL_FAILED',
+      user.email,
+      emailDelivery,
+    );
+    res.json({ success: true, data: user, meta: { emailDelivery } });
   } catch {
     res.status(404).json({ success: false, error: 'User not found' });
+  }
+});
+
+router.delete('/:id', requireRoles('Admin'), async (req: AuthenticatedRequest, res: Response) => {
+  const id = Number(req.params.id);
+  if (!Number.isInteger(id) || id < 1) {
+    res.status(400).json({ success: false, error: 'User id must be a positive integer' });
+    return;
+  }
+  if (id === req.user!.id) {
+    res.status(409).json({ success: false, error: 'You cannot delete your own administrator account' });
+    return;
+  }
+
+  try {
+    const deletedUser = await prisma.$transaction(async (database) => {
+      const existing = await database.user.findUnique({
+        where: { id },
+        include: {
+          role: true,
+          _count: {
+            select: {
+              transactions: true,
+              auditLogs: true,
+              purchases: true,
+              replenishmentReviews: true,
+            },
+          },
+        },
+      });
+      if (!existing) throw new Error('USER_NOT_FOUND');
+
+      if (existing.role.name === 'Admin' && existing.active) {
+        const activeAdminCount = await database.user.count({
+          where: { active: true, role: { name: 'Admin' } },
+        });
+        if (activeAdminCount <= 1) throw new Error('LAST_ADMIN');
+      }
+
+      const historyCount =
+        existing._count.transactions +
+        existing._count.auditLogs +
+        existing._count.purchases +
+        existing._count.replenishmentReviews;
+      if (historyCount > 0) {
+        throw new Error('USER_HAS_HISTORY');
+      }
+
+      await database.user.delete({ where: { id } });
+      await database.auditLog.create({
+        data: {
+          userId: req.user!.id,
+          action: 'USER_DELETED',
+          entity: 'User',
+          entityId: id,
+          details: JSON.stringify({ email: existing.email, role: existing.role.name }),
+        },
+      });
+      return { id: existing.id, name: existing.name, email: existing.email, role: existing.role.name };
+    }, { isolationLevel: Prisma.TransactionIsolationLevel.Serializable });
+
+    const emailDelivery = await sendAccountDeletedEmail({
+      name: deletedUser.name,
+      email: deletedUser.email,
+    });
+    await recordEmailDeliveryAudit(
+      req.user!.id,
+      deletedUser.id,
+      'USER_DELETED_EMAIL_SENT',
+      'USER_DELETED_EMAIL_FAILED',
+      deletedUser.email,
+      emailDelivery,
+    );
+
+    res.json({
+      success: true,
+      data: { deleted: true, id: deletedUser.id },
+      meta: { emailDelivery },
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message === 'USER_NOT_FOUND') {
+      res.status(404).json({ success: false, error: 'User not found' });
+      return;
+    }
+    if (error instanceof Error && error.message === 'LAST_ADMIN') {
+      res.status(409).json({ success: false, error: 'At least one administrator must remain active' });
+      return;
+    }
+    if (error instanceof Error && error.message === 'USER_HAS_HISTORY') {
+      sendApiError(
+        res,
+        409,
+        'USER_HAS_HISTORY',
+        'This user has inventory or audit history. Deactivate the account instead to preserve the audit trail.',
+      );
+      return;
+    }
+    res.status(500).json({ success: false, error: 'Unable to delete user' });
   }
 });
 

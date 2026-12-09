@@ -1834,4 +1834,218 @@ describe('PharmaSense API', () => {
       await prisma.user.deleteMany({ where: { id: { in: users.map((u) => u.id) } } });
     }
   });
+
+  it('sends lifecycle and security notification emails and enforces safe user deletion', async () => {
+    const adminPassword = 'AdminNotifyPass!1234';
+    const userPassword = 'UserNotifyPass!1234';
+    const adminPasswordHash = await bcrypt.hash(adminPassword, 10);
+    const userPasswordHash = await bcrypt.hash(userPassword, 10);
+    const [adminRole, staffRole, pharmacistRole] = await Promise.all([
+      prisma.role.findUniqueOrThrow({ where: { name: 'Admin' } }),
+      prisma.role.findUniqueOrThrow({ where: { name: 'Staff' } }),
+      prisma.role.findUniqueOrThrow({ where: { name: 'Pharmacist' } }),
+    ]);
+
+    const admin = await prisma.user.create({
+      data: {
+        name: 'Notification Admin',
+        email: `notify-admin-${crypto.randomUUID()}@pharmasense.local`,
+        passwordHash: adminPasswordHash,
+        roleId: adminRole.id,
+      },
+    });
+    const disposableUser = await prisma.user.create({
+      data: {
+        name: 'Notification Target',
+        email: `notify-user-${crypto.randomUUID()}@pharmasense.local`,
+        passwordHash: userPasswordHash,
+        roleId: staffRole.id,
+        mfaEnabled: true,
+      },
+    });
+    const historyUser = await prisma.user.create({
+      data: {
+        name: 'User With Audit History',
+        email: `history-user-${crypto.randomUUID()}@pharmasense.local`,
+        passwordHash: userPasswordHash,
+        roleId: staffRole.id,
+      },
+    });
+
+    const adminToken = createAccessToken({
+      id: admin.id,
+      role: 'Admin',
+      sessionVersion: admin.sessionVersion,
+    });
+    const historyToken = createAccessToken({
+      id: historyUser.id,
+      role: 'Staff',
+      sessionVersion: historyUser.sessionVersion,
+    });
+
+    const previousCorex = process.env.CorexAPI;
+    const originalFetch = globalThis.fetch;
+    process.env.CorexAPI = 'corex-integration-test-key';
+    const sentEmails: Array<{ to: string; subject: string; body: string }> = [];
+
+    globalThis.fetch = (async (input, init) => {
+      if (String(input) === 'https://mail.sendcorex.com/v3.0/send') {
+        const payload = JSON.parse(String(init?.body ?? '{}')) as {
+          to: string;
+          subject: string;
+          body: string;
+        };
+        sentEmails.push(payload);
+        return new Response(JSON.stringify({ messageId: `msg-${sentEmails.length}` }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+
+    const updatedEmail = `notify-updated-${crypto.randomUUID()}@pharmasense.local`;
+    const originalEmail = disposableUser.email;
+
+    try {
+      // 1. User changes password -> security alert sent (and records audit history for historyUser)
+      const changePwRes = await originalFetch(`${baseUrl}/api/v1/auth/change-password`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${historyToken}`,
+        },
+        body: JSON.stringify({
+          currentPassword: userPassword,
+          newPassword: 'UserNotifyPass!5678',
+        }),
+      });
+      assert.equal(changePwRes.status, 200);
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      assert.ok(
+        sentEmails.some(
+          (mail) =>
+            mail.to === historyUser.email &&
+            mail.subject === 'PharmaSense security alert: Password Changed',
+        ),
+        'Expected security alert email on password change',
+      );
+
+      // 2. Admin changes role + email -> role change email & alert to previous email
+      const patchRoleRes = await originalFetch(`${baseUrl}/api/v1/users/${disposableUser.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ roleId: pharmacistRole.id, email: updatedEmail }),
+      });
+      assert.equal(patchRoleRes.status, 200);
+      const patchRoleBody = (await patchRoleRes.json()) as {
+        meta?: { notifications?: Array<{ event: string; delivery: { sent: boolean } }> };
+      };
+      assert.ok(
+        patchRoleBody.meta?.notifications?.some((n) => n.event === 'role_changed' && n.delivery.sent),
+      );
+      assert.ok(
+        patchRoleBody.meta?.notifications?.some((n) => n.event === 'email_changed' && n.delivery.sent),
+      );
+      assert.ok(
+        sentEmails.some(
+          (mail) =>
+            mail.to === updatedEmail &&
+            mail.subject === 'Your PharmaSense role was changed to Pharmacist',
+        ),
+      );
+      assert.ok(
+        sentEmails.some(
+          (mail) =>
+            mail.to === originalEmail &&
+            mail.subject === 'PharmaSense security alert: Sign-in Email Address Changed',
+        ),
+      );
+
+      // 3. Admin resets MFA -> MFA reset email sent
+      const resetMfaRes = await originalFetch(`${baseUrl}/api/v1/users/${disposableUser.id}/reset-mfa`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ currentPassword: adminPassword }),
+      });
+      assert.equal(resetMfaRes.status, 200);
+      assert.ok(
+        sentEmails.some(
+          (mail) =>
+            mail.to === updatedEmail &&
+            mail.subject === 'Two-factor authentication reset on your PharmaSense account',
+        ),
+      );
+
+      // 4. Admin deactivates user -> deactivation email sent
+      const deactivateRes = await originalFetch(`${baseUrl}/api/v1/users/${disposableUser.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ active: false }),
+      });
+      assert.equal(deactivateRes.status, 200);
+      assert.ok(
+        sentEmails.some(
+          (mail) =>
+            mail.to === updatedEmail &&
+            mail.subject === 'Your PharmaSense account has been deactivated',
+        ),
+      );
+
+      // 5. Deleting a user with history is blocked with 409 USER_HAS_HISTORY
+      const deleteHistoryRes = await originalFetch(`${baseUrl}/api/v1/users/${historyUser.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(deleteHistoryRes.status, 409);
+      const deleteHistoryBody = (await deleteHistoryRes.json()) as {
+        error?: { code?: string };
+      };
+      assert.equal(deleteHistoryBody.error?.code, 'USER_HAS_HISTORY');
+
+      // 6. Deleting unused user succeeds, sends account deleted email, and logs USER_DELETED
+      const deleteUnusedRes = await originalFetch(`${baseUrl}/api/v1/users/${disposableUser.id}`, {
+        method: 'DELETE',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(deleteUnusedRes.status, 200);
+      const deleteUnusedBody = (await deleteUnusedRes.json()) as {
+        data?: { deleted?: boolean; id?: number };
+        meta?: { emailDelivery?: { sent?: boolean } };
+      };
+      assert.equal(deleteUnusedBody.data?.deleted, true);
+      assert.equal(deleteUnusedBody.data?.id, disposableUser.id);
+      assert.equal(deleteUnusedBody.meta?.emailDelivery?.sent, true);
+      assert.ok(
+        sentEmails.some(
+          (mail) =>
+            mail.to === updatedEmail &&
+            mail.subject === 'Your PharmaSense account has been deleted',
+        ),
+      );
+      const deletedAudit = await prisma.auditLog.findFirst({
+        where: { userId: admin.id, action: 'USER_DELETED', entityId: disposableUser.id },
+      });
+      assert.ok(deletedAudit, 'Expected USER_DELETED audit log entry');
+    } finally {
+      globalThis.fetch = originalFetch;
+      if (previousCorex === undefined) delete process.env.CorexAPI;
+      else process.env.CorexAPI = previousCorex;
+      await prisma.auditLog.deleteMany({
+        where: { userId: { in: [admin.id, disposableUser.id, historyUser.id] } },
+      });
+      await prisma.user.deleteMany({
+        where: { id: { in: [admin.id, disposableUser.id, historyUser.id] } },
+      });
+    }
+  });
 });
