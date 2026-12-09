@@ -2,12 +2,14 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
   escapeHtml,
+  extractEmailAddress,
   getFrontendBaseUrl,
   sendAccountDeletedEmail,
   sendAccountRoleChangedEmail,
   sendAccountStatusChangedEmail,
   sendEmail,
   sendMfaResetByAdminEmail,
+  sendPurchaseOrderEmail,
   sendSecurityAlertEmail,
   sendWelcomeUserEmail,
 } from './email';
@@ -222,6 +224,53 @@ describe('SendCorex email utility', () => {
       assert.equal(sentPayloads[5].to, 'old@pharmasense.tech');
       assert.equal(sentPayloads[5].subject, 'PharmaSense security alert: Password Changed');
       assert.ok(sentPayloads[5].body.includes('Your password was updated successfully.'));
+    } finally {
+      if (previous === undefined) delete process.env.CorexAPI;
+      else process.env.CorexAPI = previous;
+    }
+  });
+
+  it('extracts supplier email addresses and formats purchase order emails', async () => {
+    assert.equal(
+      extractEmailAddress({ email: 'Orders@Supplier.COM', contactInfo: 'ignored@x.com' }),
+      'orders@supplier.com',
+    );
+    assert.equal(
+      extractEmailAddress({ email: null, contactInfo: 'Desk: +1-555-0100, sales@medsupply.org' }),
+      'sales@medsupply.org',
+    );
+    assert.equal(extractEmailAddress({ email: null, contactInfo: 'Phone only' }), null);
+
+    const previous = process.env.CorexAPI;
+    process.env.CorexAPI = 'corex-test-secret-key';
+    let capturedBody: Record<string, string> = {};
+    const mockFetch: typeof fetch = async (_input, init) => {
+      capturedBody = JSON.parse(String(init?.body ?? '{}')) as Record<string, string>;
+      return new Response(JSON.stringify({ messageId: 'po-msg-1' }), { status: 200 });
+    };
+
+    try {
+      const result = await sendPurchaseOrderEmail(
+        {
+          purchaseId: 42,
+          pharmacyName: 'PharmaSense <Main>',
+          supplierName: 'MedSupply & Co',
+          supplierEmail: 'orders@medsupply.org',
+          orderedByName: 'Alex Pharmacist',
+          notes: 'Deliver before 10am',
+          items: [
+            { medicineName: 'Amoxicillin', brandName: 'Amoxil', unit: 'Box', quantity: 25 },
+          ],
+        },
+        mockFetch,
+      );
+      assert.deepEqual(result, { sent: true, skipped: false, messageId: 'po-msg-1' });
+      assert.equal(capturedBody.to, 'orders@medsupply.org');
+      assert.equal(capturedBody.subject, 'PharmaSense <Main> — Purchase Order #42');
+      assert.ok(capturedBody.body.includes('Purchase Order #42'));
+      assert.ok(capturedBody.body.includes('Amoxicillin (Amoxil)'));
+      assert.ok(capturedBody.body.includes('25 Box'));
+      assert.ok(capturedBody.body.includes('Deliver before 10am'));
     } finally {
       if (previous === undefined) delete process.env.CorexAPI;
       else process.env.CorexAPI = previous;

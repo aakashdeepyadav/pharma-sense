@@ -1090,6 +1090,135 @@ describe('PharmaSense API', () => {
     }
   });
 
+  it('supports placing a purchase order without batch details and capturing them upon delivery', async () => {
+    const token = createAccessToken({ id: 1, role: 'Admin' });
+    const runId = `two-stage-po-${crypto.randomUUID()}`;
+    const category = await prisma.category.create({ data: { name: `${runId}-category` } });
+    const supplier = await prisma.supplier.create({
+      data: { name: `${runId}-supplier`, email: `${runId}@supplier.example` },
+    });
+    const medicine = await prisma.medicine.create({
+      data: {
+        genericName: `${runId}-medicine`,
+        brandName: `${runId}-brand`,
+        categoryId: category.id,
+        reorderLevel: 2,
+        unit: 'Pack',
+      },
+    });
+    const headers = { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` };
+    let draftOrderId: number | undefined;
+    let orderedId: number | undefined;
+    let deliveredBatchId: number | undefined;
+
+    try {
+      // 1. Draft order with medicine + quantity only, then transition DRAFT -> ORDERED via /send
+      const draftResponse = await fetch(`${baseUrl}/api/v1/purchases`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          supplierId: supplier.id,
+          status: 'DRAFT',
+          notes: 'Initial weekly PO',
+          items: [{ medicineId: medicine.id, quantity: 6 }],
+        }),
+      });
+      assert.equal(draftResponse.status, 201);
+      const draftBody = (await draftResponse.json()) as {
+        data: { id: number; status: string; items: Array<{ id: number; batchNumber: string | null }> };
+      };
+      draftOrderId = draftBody.data.id;
+      assert.equal(draftBody.data.status, 'DRAFT');
+      assert.equal(draftBody.data.items[0].batchNumber, null);
+
+      const sendResponse = await fetch(`${baseUrl}/api/v1/purchases/${draftOrderId}/send`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({}),
+      });
+      assert.equal(sendResponse.status, 200);
+      const sentBody = (await sendResponse.json()) as {
+        data: { status: string; orderedAt: string | null };
+        meta: { recipientEmail: string | null };
+      };
+      assert.equal(sentBody.data.status, 'ORDERED');
+      assert.ok(sentBody.data.orderedAt);
+      assert.equal(sentBody.meta.recipientEmail, `${runId}@supplier.example`);
+
+      // 2. Receiving an order that lacks batch details without supplying items returns 400
+      const emptyReceiveResponse = await fetch(`${baseUrl}/api/v1/purchases/${draftOrderId}/receive`, {
+        method: 'POST',
+        headers,
+      });
+      assert.equal(emptyReceiveResponse.status, 400);
+
+      // 3. Direct ORDERED purchase creation + delivery acceptance with batch details
+      const orderResponse = await fetch(`${baseUrl}/api/v1/purchases`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          supplierId: supplier.id,
+          status: 'ORDERED',
+          items: [{ medicineId: medicine.id, quantity: 10 }],
+        }),
+      });
+      assert.equal(orderResponse.status, 201);
+      const orderBody = (await orderResponse.json()) as {
+        data: { id: number; status: string; items: Array<{ id: number }> };
+      };
+      orderedId = orderBody.data.id;
+      assert.equal(orderBody.data.status, 'ORDERED');
+
+      const receiveResponse = await fetch(`${baseUrl}/api/v1/purchases/${orderedId}/receive`, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          notes: 'Invoice #INV-2026',
+          items: [{
+            purchaseItemId: orderBody.data.items[0].id,
+            batchNumber: `${runId}-DELIVERED-LOT`,
+            mfgDate: '2026-01-01',
+            expiryDate: '2029-01-01',
+            quantity: 8,
+            purchasePrice: 3.5,
+            sellingPrice: 5.25,
+          }],
+        }),
+      });
+      assert.equal(receiveResponse.status, 200);
+      const receivedBody = (await receiveResponse.json()) as {
+        data: { status: string; notes: string; items: Array<{ quantity: number; batchNumber: string }> };
+      };
+      assert.equal(receivedBody.data.status, 'RECEIVED');
+      assert.match(receivedBody.data.notes, /Invoice #INV-2026/);
+      assert.equal(receivedBody.data.items[0].quantity, 8);
+      assert.equal(receivedBody.data.items[0].batchNumber, `${runId}-DELIVERED-LOT`);
+
+      const batch = await prisma.batch.findFirstOrThrow({
+        where: { medicineId: medicine.id, batchNumber: `${runId}-DELIVERED-LOT` },
+      });
+      deliveredBatchId = batch.id;
+      assert.equal(batch.quantity, 8);
+    } finally {
+      await prisma.auditLog.deleteMany({
+        where: {
+          userId: 1,
+          entityId: { in: [draftOrderId, orderedId, deliveredBatchId].filter((id): id is number => id !== undefined) },
+        },
+      });
+      if (deliveredBatchId !== undefined) {
+        await prisma.stockTransaction.deleteMany({ where: { batchId: deliveredBatchId } });
+      }
+      await prisma.batch.deleteMany({ where: { medicineId: medicine.id } });
+      await prisma.purchase.deleteMany({
+        where: { id: { in: [draftOrderId, orderedId].filter((id): id is number => id !== undefined) } },
+      });
+      await prisma.medicine.delete({ where: { id: medicine.id } });
+      await prisma.supplier.delete({ where: { id: supplier.id } });
+      await prisma.category.delete({ where: { id: category.id } });
+    }
+  });
+
   it('denies Staff medicine writes', async () => {
     const staff = await createUserForRole('Staff');
     try {
