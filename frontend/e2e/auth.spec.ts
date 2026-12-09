@@ -16,12 +16,24 @@ async function mockDashboardApi(
   } | null = null;
   let savedPurchase: {
     id: number;
-    status: "DRAFT" | "RECEIVED";
+    status: "DRAFT" | "ORDERED" | "RECEIVED";
+    notes?: string | null;
     createdAt: string;
+    orderedAt?: string | null;
     receivedAt: string | null;
-    supplier: { name: string };
+    supplier: { name: string; email?: string | null };
     createdBy: { name: string };
-    items: { id: number; batchNumber: string; quantity: number; medicine: { genericName: string } }[];
+    items: {
+      id: number;
+      medicineId: number;
+      batchNumber: string | null;
+      mfgDate?: string | null;
+      expiryDate?: string | null;
+      quantity: number;
+      purchasePrice?: number | null;
+      sellingPrice?: number | null;
+      medicine: { id: number; genericName: string; brandName?: string };
+    }[];
   } | null = null;
 
   await page.route("**/api/v1/**", async (route) => {
@@ -29,34 +41,91 @@ async function mockDashboardApi(
     let response: unknown = { success: true, data: [] };
     let status = 200;
 
-    if (pathname.endsWith("/purchases/1/receive")) {
+    if (pathname.endsWith("/purchases/1/send")) {
+      if (savedPurchase) {
+        savedPurchase.status = "ORDERED";
+        savedPurchase.orderedAt = "2026-10-19T10:05:00.000Z";
+      }
+      response = {
+        success: true,
+        data: savedPurchase,
+        meta: { recipientEmail: null, emailDelivery: null },
+      };
+    } else if (pathname.endsWith("/purchases/1/receive")) {
       if (failPurchaseReceive) {
         status = 409;
         response = { success: false, error: { code: "DUPLICATE_BATCH", message: "A batch with this medicine and batch number already exists" } };
       } else {
-        if (savedPurchase) savedPurchase.status = "RECEIVED";
+        const receivePayload = route.request().postDataJSON() as {
+          notes?: string;
+          items?: { purchaseItemId?: number; batchNumber: string; mfgDate: string; expiryDate: string; quantity: number; purchasePrice: number; sellingPrice: number }[];
+        } | null;
+        if (savedPurchase) {
+          savedPurchase.status = "RECEIVED";
+          savedPurchase.receivedAt = "2026-10-19T12:00:00.000Z";
+          if (receivePayload?.items) {
+            savedPurchase.items = savedPurchase.items.map((item, idx) => {
+              const incoming = receivePayload.items?.[idx];
+              return incoming
+                ? {
+                    ...item,
+                    batchNumber: incoming.batchNumber,
+                    mfgDate: incoming.mfgDate,
+                    expiryDate: incoming.expiryDate,
+                    quantity: incoming.quantity,
+                    purchasePrice: incoming.purchasePrice,
+                    sellingPrice: incoming.sellingPrice,
+                  }
+                : item;
+            });
+          }
+        }
         response = { success: true, data: savedPurchase };
       }
     } else if (pathname.endsWith("/purchases")) {
       if (route.request().method() === "POST") {
         const request = route.request().postDataJSON() as {
-          items: { batchNumber: string; quantity: number }[];
+          status?: "DRAFT" | "ORDERED";
+          supplierEmail?: string;
+          notes?: string;
+          items: { medicineId: number; quantity: number }[];
         };
+        const nextStatus = request.status ?? "DRAFT";
         savedPurchase = {
           id: 1,
-          status: "DRAFT",
+          status: nextStatus,
+          notes: request.notes ?? null,
           createdAt: "2026-10-19T10:00:00.000Z",
+          orderedAt: nextStatus === "ORDERED" ? "2026-10-19T10:00:00.000Z" : null,
           receivedAt: null,
-          supplier: { name: "QA supplier" },
+          supplier: { name: "QA supplier", email: request.supplierEmail ?? null },
           createdBy: { name: "QA User" },
           items: request.items.map((item, index) => ({
             id: index + 1,
-            batchNumber: item.batchNumber,
+            medicineId: item.medicineId,
+            batchNumber: null,
+            mfgDate: null,
+            expiryDate: null,
             quantity: item.quantity,
-            medicine: { genericName: "QA medicine" },
+            purchasePrice: null,
+            sellingPrice: null,
+            medicine: { id: item.medicineId, genericName: "QA medicine", brandName: "QA brand" },
           })),
         };
-        response = { success: true, data: { id: savedPurchase.id } };
+        response = {
+          success: true,
+          data: savedPurchase,
+          ...(nextStatus === "ORDERED"
+            ? {
+                meta: {
+                  recipientEmail: request.supplierEmail ?? null,
+                  emailDelivery: request.supplierEmail
+                    ? { sent: true, skipped: false, messageId: "po-1" }
+                    : null,
+                },
+              }
+            : {}),
+        };
       } else {
         response = { success: true, data: savedPurchase ? [savedPurchase] : [] };
       }
@@ -488,24 +557,18 @@ test("loads medicines beyond the first API page", async ({ page }) => {
   ).toBeVisible();
 });
 
-test("saves a purchase draft and receives it from purchase orders", async ({
+test("saves a purchase draft, sends it to supplier, and receives batch details on delivery", async ({
   page,
 }) => {
   await mockDashboardApi(page, "Admin");
   await signIn(page);
 
   await page.getByRole("button", { name: "New Purchase Order" }).click();
-  await page.getByRole("combobox", { name: "Medicine" }).selectOption("1");
   await page.getByRole("combobox", { name: "Supplier" }).selectOption("1");
-  await page.getByLabel("Batch number", { exact: true }).fill("QA-DRAFT-BATCH");
-  await page.getByLabel("Quantity received").fill("3");
-  await page.getByLabel("Manufacturing date").fill("2025-01-01");
-  await page.getByLabel("Expiry date").fill("2035-01-01");
+  await page.getByRole("combobox", { name: "Medicine" }).selectOption("1");
+  await page.getByLabel("Quantity to order").fill("3");
   await page.getByRole("button", { name: "Add line item" }).click();
-  await page.getByLabel("Batch number").nth(1).fill("QA-DRAFT-BATCH-2");
-  await page.getByLabel("Quantity received").nth(1).fill("2");
-  await page.getByLabel("Manufacturing date").nth(1).fill("2025-01-01");
-  await page.getByLabel("Expiry date").nth(1).fill("2035-01-01");
+  await page.getByLabel("Quantity to order").nth(1).fill("2");
   await page.getByRole("button", { name: "Save as draft" }).click();
 
   await page
@@ -519,25 +582,40 @@ test("saves a purchase draft and receives it from purchase orders", async ({
     hasText: "QA medicine (3), QA medicine (2)",
   });
   await expect(purchaseRow).toContainText("DRAFT");
+  await purchaseRow.getByRole("button", { name: "Send to supplier" }).click();
+  await expect(purchaseRow).toContainText("ORDERED");
+
   await purchaseRow.getByRole("button", { name: "Receive order" }).click();
+  const receiveDialog = page.getByRole("dialog", { name: "Receive Order #1" });
+  await expect(receiveDialog).toBeVisible();
+  await receiveDialog.getByLabel("Batch number").nth(0).fill("QA-DRAFT-BATCH");
+  await receiveDialog.getByLabel("Manufacturing date").nth(0).fill("2025-01-01");
+  await receiveDialog.getByLabel("Expiry date").nth(0).fill("2035-01-01");
+  await receiveDialog.getByLabel("Purchase price per unit").nth(0).fill("4.50");
+  await receiveDialog.getByLabel("Selling price per unit").nth(0).fill("7.00");
+  await receiveDialog.getByLabel("Batch number").nth(1).fill("QA-DRAFT-BATCH-2");
+  await receiveDialog.getByLabel("Manufacturing date").nth(1).fill("2025-01-01");
+  await receiveDialog.getByLabel("Expiry date").nth(1).fill("2035-01-01");
+  await receiveDialog.getByLabel("Purchase price per unit").nth(1).fill("5.00");
+  await receiveDialog.getByLabel("Selling price per unit").nth(1).fill("8.00");
+  await receiveDialog.getByRole("button", { name: "Accept & Add Stock" }).click();
   await expect(purchaseRow).toContainText("RECEIVED");
 });
 
-test("keeps a failed immediate receipt as a recoverable draft", async ({
+test("sends an order to supplier and keeps it open if delivery acceptance fails", async ({
   page,
 }) => {
   await mockDashboardApi(page, "Admin", false, false, true);
   await signIn(page);
 
   await page.getByRole("button", { name: "New Purchase Order" }).click();
-  await page.getByRole("combobox", { name: "Medicine" }).selectOption("1");
   await page.getByRole("combobox", { name: "Supplier" }).selectOption("1");
-  await page.getByLabel("Batch number").fill("QA-FAILED-RECEIPT");
-  await page.getByLabel("Manufacturing date").fill("2025-01-01");
-  await page.getByLabel("Expiry date").fill("2035-01-01");
-  await page.getByRole("button", { name: "Create and receive" }).click();
+  await page.getByLabel("Supplier email (optional)").fill("orders@qasupplier.example");
+  await page.getByRole("combobox", { name: "Medicine" }).selectOption("1");
+  await page.getByLabel("Quantity to order").fill("4");
+  await page.getByRole("button", { name: "Send order to supplier" }).click();
 
-  await expect(page.getByText(/was saved as a draft; receive it from Purchase Orders/)).toBeVisible();
+  await expect(page.getByText(/Purchase Order #1 sent to orders@qasupplier\.example/)).toBeVisible();
   await page
     .getByRole("navigation", { name: "Workspace navigation" })
     .getByRole("button", { name: /Purchase Orders/ })
@@ -546,9 +624,22 @@ test("keeps a failed immediate receipt as a recoverable draft", async ({
     .getByRole("heading", { name: "Purchase Orders" })
     .locator("xpath=../..");
   const purchaseRow = purchaseHistory.getByRole("row").filter({
-    hasText: "QA medicine (1)",
+    hasText: "QA medicine (4)",
   });
-  await expect(purchaseRow).toContainText("DRAFT");
+  await expect(purchaseRow).toContainText("ORDERED");
+  await purchaseRow.getByRole("button", { name: "Receive order" }).click();
+
+  const receiveDialog = page.getByRole("dialog", { name: "Receive Order #1" });
+  await receiveDialog.getByLabel("Batch number").fill("QA-FAILED-RECEIPT");
+  await receiveDialog.getByLabel("Manufacturing date").fill("2025-01-01");
+  await receiveDialog.getByLabel("Expiry date").fill("2035-01-01");
+  await receiveDialog.getByLabel("Purchase price per unit").fill("1.00");
+  await receiveDialog.getByLabel("Selling price per unit").fill("2.00");
+  await receiveDialog.getByRole("button", { name: "Accept & Add Stock" }).click();
+
+  await expect(receiveDialog.getByText(/batch with this medicine and batch number already exists/i)).toBeVisible();
+  await receiveDialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(purchaseRow).toContainText("ORDERED");
   await expect(purchaseRow.getByRole("button", { name: "Receive order" })).toBeVisible();
 });
 
@@ -593,6 +684,13 @@ test("shows management and receiving actions to Admin", async ({ page }) => {
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Add Stock Batch" }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("navigation", { name: "Workspace navigation" })
+    .getByRole("button", { name: /Batches & Expiry/ })
+    .click();
+  await expect(
+    page.locator("#section-batches").getByRole("button", { name: "Add Stock Batch" }),
   ).toBeVisible();
   await page
     .getByRole("navigation", { name: "Workspace navigation" })
@@ -658,10 +756,14 @@ test("shows medicine and receiving actions to Pharmacist", async ({ page }) => {
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Add Stock Batch" }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(page.getByRole("button", { name: "+ Supplier" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "+ User" })).toHaveCount(0);
   const nav = page.getByRole("navigation", { name: "Workspace navigation" });
+  await nav.getByRole("button", { name: /Batches & Expiry/ }).click();
+  await expect(
+    page.locator("#section-batches").getByRole("button", { name: "Add Stock Batch" }),
+  ).toBeVisible();
   await nav.getByRole("button", { name: /Formulary Catalog/ }).click();
   await expect(
     page.locator("#section-medicines").getByRole("columnheader", { name: "Actions" }),
@@ -686,8 +788,12 @@ test("shows supplier and audit tools to Inventory Manager", async ({ page }) => 
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Add Stock Batch" }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   const nav = page.getByRole("navigation", { name: "Workspace navigation" });
+  await nav.getByRole("button", { name: /Batches & Expiry/ }).click();
+  await expect(
+    page.locator("#section-batches").getByRole("button", { name: "Add Stock Batch" }),
+  ).toBeVisible();
   await nav.getByRole("button", { name: /Suppliers/ }).click();
   await expect(
     page.locator("#section-suppliers").getByRole("columnheader", { name: "Actions" }),
@@ -726,6 +832,9 @@ test("hides management and receiving actions from Staff", async ({ page }) => {
     page.locator("#section-medicines").getByRole("columnheader", { name: "Actions" }),
   ).toHaveCount(0);
   await nav.getByRole("button", { name: /Batches & Expiry/ }).click();
+  await expect(
+    page.locator("#section-batches").getByRole("button", { name: "Add Stock Batch" }),
+  ).toHaveCount(0);
   const batchRow = page.getByRole("row").filter({ hasText: "QA-BATCH-1" });
   await expect(batchRow.getByRole("button", { name: "Issue" })).toBeVisible();
   await expect(batchRow.getByRole("button", { name: "Adjust" })).toBeVisible();
@@ -766,6 +875,9 @@ test("provides read-only reporting access to Management", async ({ page }) => {
     page.locator("#section-suppliers").getByRole("columnheader", { name: "Actions" }),
   ).toHaveCount(0);
   await nav.getByRole("button", { name: /Batches & Expiry/ }).click();
+  await expect(
+    page.locator("#section-batches").getByRole("button", { name: "Add Stock Batch" }),
+  ).toHaveCount(0);
   await expect(
     page.locator("#section-batches").getByRole("columnheader", { name: "Actions" }),
   ).toHaveCount(0);

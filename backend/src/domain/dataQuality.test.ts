@@ -29,6 +29,25 @@ test('accepts valid batch, purchase item, and stock ledger records', () => {
   assert.deepEqual(report, { errors: [], warnings: [] });
 });
 
+test('allows unreceived DRAFT/ORDERED purchase items without batch dates or prices', () => {
+  const report = inspectInventoryQuality(
+    [],
+    [{
+      id: 1,
+      purchaseStatus: 'ORDERED',
+      batchNumber: null,
+      mfgDate: null,
+      expiryDate: null,
+      quantity: 10,
+      purchasePrice: null,
+      sellingPrice: null,
+    }],
+    [],
+  );
+
+  assert.deepEqual(report, { errors: [], warnings: [] });
+});
+
 test('detects duplicates, invalid dates, quantities, prices, movements, and expired stock', () => {
   const report = inspectInventoryQuality(
     [

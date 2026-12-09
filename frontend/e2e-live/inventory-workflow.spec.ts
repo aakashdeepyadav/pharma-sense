@@ -122,6 +122,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
     page.getByRole("cell", { name: medicineName, exact: true }),
   ).toBeVisible();
 
+  await openWorkspaceSection(page, /Batches & Expiry/);
   await page.getByRole("button", { name: "Add Stock Batch" }).click();
   await page
     .getByRole("combobox", { name: "Medicine" })
@@ -183,6 +184,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   const pastExpiryDate = new Date(Date.now() - 365 * 86_400_000)
     .toISOString()
     .slice(0, 10);
+  await openWorkspaceSection(page, /Batches & Expiry/);
   await page.getByRole("button", { name: "Add Stock Batch" }).click();
   await page
     .getByRole("combobox", { name: "Medicine" })
@@ -217,30 +219,35 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   const purchaseNote = `Purchase workflow ${suffix}`;
   await page.getByRole("button", { name: "New Purchase Order" }).click();
   await page
-    .getByRole("combobox", { name: "Medicine" })
-    .selectOption({ label: `${alertMedicineName} (${alertBrandName})` });
-  await page
     .getByRole("combobox", { name: "Supplier" })
     .selectOption({ label: supplierName });
-  await page.getByLabel("Batch number").fill(purchaseBatchNumber);
-  await page.getByLabel("Quantity received").fill("2");
-  await page.getByLabel("Manufacturing date").fill(manufacturingDate);
-  await page.getByLabel("Expiry date").fill(expiryDate);
-  await page.getByLabel("Purchase price per unit").fill("1.25");
-  await page.getByLabel("Selling price per unit").fill("2.50");
-  await page.getByLabel("Purchase notes").fill(purchaseNote);
-  await page.getByRole("button", { name: "Create and receive" }).click();
+  await page
+    .getByRole("combobox", { name: "Medicine" })
+    .selectOption({ label: `${alertMedicineName} (${alertBrandName})` });
+  await page.getByLabel("Quantity to order").fill("2");
+  await page.getByLabel("Order notes").fill(purchaseNote);
+  await page.getByRole("button", { name: "Send order to supplier" }).click();
 
   await openWorkspaceSection(page, /Purchase Orders/);
   const purchaseHistorySection = page.locator("#section-purchases");
-  const receivedPurchaseRow = purchaseHistorySection
+  const orderedPurchaseRow = purchaseHistorySection
     .getByRole("row")
     .filter({ hasText: alertMedicineName });
-  await expect(receivedPurchaseRow).toContainText("RECEIVED");
-  const purchaseId = (await receivedPurchaseRow
+  await expect(orderedPurchaseRow).toContainText("ORDERED");
+  const purchaseId = (await orderedPurchaseRow
     .locator("td")
     .first()
     .innerText()).replace("#", "");
+  await orderedPurchaseRow.getByRole("button", { name: "Receive order" }).click();
+  const receiveDialog = page.getByRole("dialog", { name: `Receive Order #${purchaseId}` });
+  await receiveDialog.getByLabel("Batch number").fill(purchaseBatchNumber);
+  await receiveDialog.getByLabel("Quantity received").fill("2");
+  await receiveDialog.getByLabel("Manufacturing date").fill(manufacturingDate);
+  await receiveDialog.getByLabel("Expiry date").fill(expiryDate);
+  await receiveDialog.getByLabel("Purchase price per unit").fill("1.25");
+  await receiveDialog.getByLabel("Selling price per unit").fill("2.50");
+  await receiveDialog.getByRole("button", { name: "Accept & Add Stock" }).click();
+  await expect(orderedPurchaseRow).toContainText("RECEIVED");
   await openWorkspaceSection(page, /Batches & Expiry/);
   const purchaseBatchRow = receivedBatchesSection
     .getByRole("row")
