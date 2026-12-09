@@ -159,6 +159,7 @@ router.patch('/:id', requireRoles('Admin'), async (req: AuthenticatedRequest, re
       if (!targetRole) throw new Error('ROLE_NOT_FOUND');
 
       const deactivatingUser = existingUser.active && result.data.active === false;
+      const roleChanged = targetRole.id !== existingUser.roleId;
       const removingAdmin = existingUser.role.name === 'Admin' && (
         targetRole.name !== 'Admin' || deactivatingUser
       );
@@ -179,7 +180,7 @@ router.patch('/:id', requireRoles('Admin'), async (req: AuthenticatedRequest, re
           ...(result.data.email === undefined ? {} : { email: result.data.email }),
           ...(result.data.roleId === undefined ? {} : { roleId: targetRole.id }),
           ...(result.data.active === undefined ? {} : { active: result.data.active }),
-          ...(deactivatingUser ? { sessionVersion: { increment: 1 } } : {}),
+          ...(deactivatingUser || roleChanged ? { sessionVersion: { increment: 1 } } : {}),
         },
         select: safeUserSelect,
       });

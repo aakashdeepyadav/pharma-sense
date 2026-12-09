@@ -653,6 +653,13 @@ function readStoredSession(): Session | null {
   }
 }
 
+function isSectionAllowedForRole(sectionId: string, role: string): boolean {
+  if (!sectionId) return false;
+  if (sectionId === "section-users") return role === "Admin";
+  if (sectionId === "section-audit") return role === "Admin" || role === "Inventory Manager";
+  return true;
+}
+
 function readStoredPreferences(session: Session | null): UserPreferences {
   const fromSession = session?.user?.preferences;
   try {
@@ -1475,7 +1482,8 @@ function App() {
   };
 
   const navigateToSection = (sectionId: string) => {
-    setActiveNavTab(sectionId);
+    const allowed = !session || isSectionAllowedForRole(sectionId, session.user.role);
+    setActiveNavTab(allowed ? sectionId : "all");
     setMobileDrawerOpen(false);
     window.scrollTo({ top: 0, behavior: "auto" });
   };
@@ -1535,6 +1543,34 @@ function App() {
   const sessionToken = session?.token ?? null;
   const sessionRole = session?.user.role ?? null;
 
+  const clearWorkspaceSessionState = () => {
+    localStorage.removeItem("pharmasense-session");
+    localStorage.removeItem("pharmasense-preferences");
+    setSession(null);
+    setMedicines([]);
+    setCategories([]);
+    setSuppliers([]);
+    setBatches([]);
+    setPurchases([]);
+    setTransactions([]);
+    setAlerts([]);
+    setReport(null);
+    setAdminStatistics(null);
+    setForecastRisk([]);
+    setForecastBaseline(null);
+    setForecastMl(null);
+    setLightGbmPrediction(null);
+    setReplenishment([]);
+    setAuditLogs([]);
+    setManagedUsers([]);
+    setManagedRoles([]);
+    setSystemCapabilities(null);
+    setWorkspaceSettings(DEFAULT_WORKSPACE_SETTINGS);
+    setUserPreferences(DEFAULT_USER_PREFERENCES);
+    setActiveNavTab("all");
+    setSettingsTab("profile");
+  };
+
   useEffect(() => {
     if (!sessionToken || !sessionRole) {
       return;
@@ -1548,7 +1584,9 @@ function App() {
           const settingsResponse = await apiFetch("/api/v1/settings", { headers });
           if (settingsResponse.status === 401) {
             localStorage.removeItem("pharmasense-session");
+            localStorage.removeItem("pharmasense-preferences");
             setSession(null);
+            setActiveNavTab("all");
             setLoginError("Your session has expired or is no longer valid. Please sign in again.");
             return;
           }
@@ -1598,10 +1636,7 @@ function App() {
           apiFetch("/api/v1/inventory/transactions?pageSize=100", {
             headers,
           }),
-          apiFetch(
-            `/api/v1/alerts?expiryWarningDays=${activeWorkspace.expiryWarningDays}`,
-            { headers },
-          ),
+          apiFetch("/api/v1/alerts", { headers }),
           apiFetch("/api/v1/reports/summary", { headers }),
           apiFetch("/api/v1/reports/forecast-risk", { headers }),
           apiFetch(
@@ -1627,7 +1662,9 @@ function App() {
         ];
         if (responses.some((response) => response.status === 401)) {
           localStorage.removeItem("pharmasense-session");
+          localStorage.removeItem("pharmasense-preferences");
           setSession(null);
+          setActiveNavTab("all");
           setLoginError("Your session has expired or is no longer valid. Please sign in again.");
           return;
         }
@@ -1754,6 +1791,11 @@ function App() {
                 localStorage.setItem("pharmasense-session", JSON.stringify(merged));
                 return merged;
               });
+              if (meUser.role) {
+                setActiveNavTab((currentTab) =>
+                  isSectionAllowedForRole(currentTab, meUser.role) ? currentTab : "all",
+                );
+              }
               if (meUser.preferences) {
                 const nextPrefs = {
                   ...DEFAULT_USER_PREFERENCES,
@@ -1888,12 +1930,11 @@ function App() {
     setUserPreferences(prefs);
     localStorage.setItem("pharmasense-preferences", JSON.stringify(prefs));
     const targetSection = prefs.defaultSection;
-    const roleAllowed =
-      targetSection &&
-      (targetSection !== "section-users" || nextSession.user.role === "Admin") &&
-      (targetSection !== "section-audit" ||
-        ["Admin", "Inventory Manager"].includes(nextSession.user.role));
-    setActiveNavTab(roleAllowed ? targetSection : "all");
+    setActiveNavTab(
+      isSectionAllowedForRole(targetSection, nextSession.user.role)
+        ? targetSection
+        : "all",
+    );
     setLoading(true);
     setMfaFlow(null);
     setSession(nextSession);
@@ -2961,10 +3002,7 @@ function App() {
 
   const handleLogout = async () => {
     const token = session?.token;
-    localStorage.removeItem("pharmasense-session");
-    setSession(null);
-    setForecastBaseline(null);
-    setForecastMl(null);
+    clearWorkspaceSessionState();
     try {
       if (token) {
         const response = await apiFetch("/api/v1/auth/logout", {
@@ -2991,10 +3029,7 @@ function App() {
   };
 
   const handleSettingsSessionCleared = (notice: string) => {
-    localStorage.removeItem("pharmasense-session");
-    setSession(null);
-    setForecastBaseline(null);
-    setForecastMl(null);
+    clearWorkspaceSessionState();
     setLoginError(notice);
   };
 

@@ -1719,9 +1719,9 @@ describe('PharmaSense API', () => {
       assert.equal(settingsPayload.data.workspace.replenishmentWindowDays, 45);
       assert.equal(settingsPayload.data.workspace.replenishmentTargetDays, 21);
 
-      // Alerts endpoint picks up workspace expiryWarningDays
-      const alertsRes = await fetch(`${baseUrl}/api/v1/alerts`, {
-        headers: { Authorization: `Bearer ${adminToken}` },
+      // Alerts endpoint picks up workspace expiryWarningDays and ignores arbitrary query overrides
+      const alertsRes = await fetch(`${baseUrl}/api/v1/alerts?expiryWarningDays=180`, {
+        headers: { Authorization: `Bearer ${revokeBody.data.token}` },
       });
       assert.equal(alertsRes.status, 200);
       const alertsPayload = (await alertsRes.json()) as { meta: { expiryWarningDays: number } };
@@ -1748,6 +1748,90 @@ describe('PharmaSense API', () => {
       }
       await prisma.auditLog.deleteMany({ where: { userId: { in: [admin.id, staff.id] } } });
       await prisma.user.deleteMany({ where: { id: { in: [admin.id, staff.id] } } });
+    }
+  });
+
+  it('enforces full 5-role RBAC matrix and invalidates sessions on role changes', async () => {
+    const roles = ['Admin', 'Pharmacist', 'Inventory Manager', 'Staff', 'Management'] as const;
+    const users = await Promise.all(roles.map((roleName) => createUserForRole(roleName)));
+    const tokens = new Map<string, string>(
+      users.map((user, idx) => [
+        roles[idx],
+        createAccessToken({ id: user.id, role: roles[idx], sessionVersion: user.sessionVersion }),
+      ]),
+    );
+    const adminToken = tokens.get('Admin')!;
+    const staffUser = users[roles.indexOf('Staff')];
+    const staffToken = tokens.get('Staff')!;
+    const pharmacistRole = await prisma.role.findUniqueOrThrow({ where: { name: 'Pharmacist' } });
+
+    try {
+      const checks: Array<{
+        method: string;
+        path: string;
+        body?: unknown;
+        allowed: readonly string[];
+      }> = [
+        { method: 'POST', path: '/api/v1/medicines', body: {}, allowed: ['Admin', 'Pharmacist', 'Inventory Manager'] },
+        { method: 'POST', path: '/api/v1/categories', body: {}, allowed: ['Admin', 'Pharmacist', 'Inventory Manager'] },
+        { method: 'POST', path: '/api/v1/suppliers', body: {}, allowed: ['Admin', 'Inventory Manager'] },
+        { method: 'POST', path: '/api/v1/batches', body: {}, allowed: ['Admin', 'Pharmacist', 'Inventory Manager'] },
+        { method: 'POST', path: '/api/v1/purchases', body: {}, allowed: ['Admin', 'Pharmacist', 'Inventory Manager'] },
+        { method: 'POST', path: '/api/v1/inventory/transactions', body: {}, allowed: ['Admin', 'Pharmacist', 'Inventory Manager', 'Staff'] },
+        { method: 'PATCH', path: '/api/v1/alerts/999999/acknowledge', allowed: ['Admin', 'Pharmacist', 'Inventory Manager', 'Staff'] },
+        { method: 'POST', path: '/api/v1/reports/replenishment/decision', body: {}, allowed: ['Admin', 'Pharmacist', 'Inventory Manager'] },
+        { method: 'GET', path: '/api/v1/audit-logs', allowed: ['Admin', 'Inventory Manager'] },
+        { method: 'GET', path: '/api/v1/users', allowed: ['Admin'] },
+        { method: 'GET', path: '/api/v1/reports/admin-statistics', allowed: ['Admin'] },
+        { method: 'POST', path: '/api/v1/reports/forecast-ml/retrain', body: {}, allowed: ['Admin'] },
+        { method: 'POST', path: '/api/v1/admin/seed-demo', body: {}, allowed: ['Admin'] },
+        { method: 'PATCH', path: '/api/v1/settings/workspace', body: {}, allowed: ['Admin'] },
+      ];
+
+      for (const check of checks) {
+        for (const roleName of roles) {
+          const response = await fetch(`${baseUrl}${check.path}`, {
+            method: check.method,
+            headers: {
+              Authorization: `Bearer ${tokens.get(roleName)}`,
+              ...(check.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+            },
+            ...(check.body !== undefined ? { body: JSON.stringify(check.body) } : {}),
+          });
+          if (check.allowed.includes(roleName)) {
+            assert.notEqual(
+              response.status,
+              403,
+              `Expected ${roleName} to be allowed for ${check.method} ${check.path}, got 403`,
+            );
+          } else {
+            assert.equal(
+              response.status,
+              403,
+              `Expected ${roleName} to get 403 for ${check.method} ${check.path}, got ${response.status}`,
+            );
+          }
+        }
+      }
+
+      // Changing a user's role immediately invalidates their existing session token
+      const promoteRes = await fetch(`${baseUrl}/api/v1/users/${staffUser.id}`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${adminToken}`,
+        },
+        body: JSON.stringify({ roleId: pharmacistRole.id }),
+      });
+      assert.equal(promoteRes.status, 200);
+
+      const staleStaffCheck = await fetch(`${baseUrl}/api/v1/auth/me`, {
+        headers: { Authorization: `Bearer ${staffToken}` },
+      });
+      assert.equal(staleStaffCheck.status, 401);
+    } finally {
+      await prisma.auditLog.deleteMany({ where: { userId: { in: users.map((u) => u.id) } } });
+      await prisma.user.deleteMany({ where: { id: { in: users.map((u) => u.id) } } });
     }
   });
 });

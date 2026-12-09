@@ -1530,4 +1530,91 @@ test("supports dedicated Settings screen with 2FA setup, session revocation, pre
   await page.getByRole("button", { name: "+ Add Medicine" }).click();
   await expect(page.getByLabel("Unit")).toHaveValue("Capsule");
   await expect(page.getByLabel("Reorder level")).toHaveValue("25");
+  await page.getByRole("button", { name: "Cancel" }).click();
+
+  // Signing out clears compact density & preferences before another role signs in
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await mockDashboardApi(page, "Management");
+  await signIn(page);
+  await expect(page.locator(".dashboard-shell.density-compact")).toHaveCount(0);
+  await page
+    .getByRole("navigation", { name: "Workspace navigation" })
+    .getByRole("button", { name: /^Settings$/ })
+    .click();
+  const mgmtSettings = page.getByRole("region", { name: "Account settings" });
+  await mgmtSettings.getByRole("tab", { name: "Workspace & System" }).click();
+  await expect(mgmtSettings.getByText("Read-only (Admin only)")).toBeVisible();
+  await expect(mgmtSettings.getByLabel("Workspace display name")).toBeDisabled();
+  await expect(mgmtSettings.getByRole("button", { name: "Save workspace settings" })).toHaveCount(0);
+  await expect(mgmtSettings.getByRole("button", { name: "Open User Management" })).toHaveCount(0);
+});
+
+test("enforces role-scoped Settings permissions and shortcuts across Pharmacist, Inventory Manager, Staff, and Management", async ({
+  page,
+}) => {
+  const roleCases = [
+    {
+      role: "Pharmacist",
+      expectCatalogWrite: true,
+      expectSuppliers: false,
+      expectAuditShortcut: false,
+      expectUserMgmt: false,
+    },
+    {
+      role: "Inventory Manager",
+      expectCatalogWrite: true,
+      expectSuppliers: true,
+      expectAuditShortcut: true,
+      expectUserMgmt: false,
+    },
+    {
+      role: "Staff",
+      expectCatalogWrite: false,
+      expectSuppliers: false,
+      expectAuditShortcut: false,
+      expectUserMgmt: false,
+    },
+    {
+      role: "Management",
+      expectCatalogWrite: false,
+      expectSuppliers: false,
+      expectAuditShortcut: false,
+      expectUserMgmt: false,
+    },
+  ] as const;
+
+  for (const rc of roleCases) {
+    await mockDashboardApi(page, rc.role);
+    await signIn(page);
+    await page
+      .getByRole("navigation", { name: "Workspace navigation" })
+      .getByRole("button", { name: /^Settings$/ })
+      .click();
+
+    const settings = page.getByRole("region", { name: "Account settings" });
+    await expect(settings).toBeVisible();
+    await expect(settings.getByText("Role & permissions")).toBeVisible();
+    await expect(settings).toContainText(rc.expectCatalogWrite ? "Read & Write" : "Read-only");
+    await expect(
+      settings.locator("div").filter({ hasText: /^Manage suppliers/ }).first(),
+    ).toContainText(rc.expectSuppliers ? "Allowed" : "Read-only");
+
+    await settings.getByRole("tab", { name: "Preferences" }).click();
+    const landingSelect = settings.getByLabel("Default landing screen");
+    await expect(landingSelect.locator('option[value="section-audit"]')).toHaveCount(
+      rc.expectAuditShortcut ? 1 : 0,
+    );
+    await expect(landingSelect.locator('option[value="section-users"]')).toHaveCount(
+      rc.expectUserMgmt ? 1 : 0,
+    );
+
+    await settings.getByRole("tab", { name: "Workspace & System" }).click();
+    await expect(settings.getByText("Read-only (Admin only)")).toBeVisible();
+    await expect(settings.getByRole("button", { name: "Open Audit Trail" })).toHaveCount(
+      rc.expectAuditShortcut ? 1 : 0,
+    );
+    await expect(settings.getByRole("button", { name: "Open User Management" })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Sign out" }).click();
+  }
 });
