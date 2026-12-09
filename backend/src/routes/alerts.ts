@@ -3,19 +3,28 @@ import prisma from '../lib/prisma';
 import { AuthenticatedRequest, requireRoles } from '../auth';
 import { sendApiError } from '../lib/api';
 import { availableStock, isBatchExpired } from '../domain/stockRules';
+import { getWorkspaceSettings } from '../lib/settings';
+import { alertsQuerySchema } from '../validation/schemas';
 
 const router = Router();
-const EXPIRY_WARNING_DAYS = 30;
 
-router.get('/', async (_req: Request, res: Response) => {
+router.get('/', async (req: Request, res: Response) => {
+  const query = alertsQuerySchema.safeParse(req.query);
+  if (!query.success) {
+    sendApiError(res, 400, 'VALIDATION_ERROR', 'Invalid alert parameters', query.error.issues);
+    return;
+  }
+
   try {
+    const workspaceSettings = await getWorkspaceSettings();
+    const expiryWarningDays = query.data.expiryWarningDays ?? workspaceSettings.expiryWarningDays;
     const medicines = await prisma.medicine.findMany({
       include: { batches: true },
       orderBy: { genericName: 'asc' },
     });
     const now = new Date();
     const warningDate = new Date(now);
-    warningDate.setDate(warningDate.getDate() + EXPIRY_WARNING_DAYS);
+    warningDate.setDate(warningDate.getDate() + expiryWarningDays);
     const alerts: Array<{
       fingerprint: string;
       type: string;
@@ -69,7 +78,7 @@ router.get('/', async (_req: Request, res: Response) => {
             severity: 'warning',
             medicineId: medicine.id,
             batchId: batch.id,
-            message: `${medicine.genericName} batch ${batch.batchNumber} expires within ${EXPIRY_WARNING_DAYS} days`,
+            message: `${medicine.genericName} batch ${batch.batchNumber} expires within ${expiryWarningDays} days`,
             quantity: batch.quantity,
             expiryDate: batch.expiryDate,
           });
@@ -115,7 +124,7 @@ router.get('/', async (_req: Request, res: Response) => {
       where: { status: { in: ['OPEN', 'ACKNOWLEDGED'] } },
       orderBy: { createdAt: 'desc' },
     });
-    res.json({ success: true, data: currentAlerts, meta: { generatedAt: now, expiryWarningDays: EXPIRY_WARNING_DAYS } });
+    res.json({ success: true, data: currentAlerts, meta: { generatedAt: now, expiryWarningDays } });
   } catch {
     sendApiError(res, 500, 'CALCULATE_ALERTS_FAILED', 'Failed to calculate inventory alerts');
   }

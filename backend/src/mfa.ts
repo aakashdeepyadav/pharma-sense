@@ -64,17 +64,42 @@ export function verifyTotp(secret: string, code: string, timestampMs = Date.now(
   return null;
 }
 
-function encryptionKey() {
+const MFA_KEY_PLACEHOLDER = 'replace-with-a-generated-32-byte-base64-key';
+
+function parseConfiguredEncryptionKey() {
   const encoded = process.env.MFA_ENCRYPTION_KEY;
-  const key = encoded ? Buffer.from(encoded, 'base64') : Buffer.alloc(0);
-  if (key.length !== 32 || key.toString('base64').replace(/=+$/u, '') !== encoded?.replace(/=+$/u, '')) {
+  if (!encoded || encoded === MFA_KEY_PLACEHOLDER) {
+    return null;
+  }
+  const key = Buffer.from(encoded, 'base64');
+  if (key.length !== 32 || key.toString('base64').replace(/=+$/u, '') !== encoded.replace(/=+$/u, '')) {
     throw new Error('MFA_ENCRYPTION_KEY must be a base64-encoded 32-byte key');
   }
   return key;
 }
 
+function encryptionKey() {
+  const configured = parseConfiguredEncryptionKey();
+  if (configured) return configured;
+  if (process.env.NODE_ENV !== 'production') {
+    const seed = process.env.JWT_SECRET || 'pharmasense-local-dev-mfa';
+    return crypto.createHash('sha256').update(`pharmasense-dev-mfa:${seed}`).digest();
+  }
+  throw new Error('MFA_ENCRYPTION_KEY must be a base64-encoded 32-byte key');
+}
+
+export function isMfaEncryptionConfigured() {
+  try {
+    return parseConfiguredEncryptionKey() !== null;
+  } catch {
+    return false;
+  }
+}
+
 export function validateMfaEncryptionKey() {
-  encryptionKey();
+  if (!parseConfiguredEncryptionKey()) {
+    throw new Error('MFA_ENCRYPTION_KEY must be a base64-encoded 32-byte key');
+  }
 }
 
 export function encryptMfaSecret(secret: string) {

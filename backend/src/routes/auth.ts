@@ -19,6 +19,7 @@ import {
   profileUpdateSchema,
 } from '../validation/schemas';
 import { getFrontendBaseUrl, isEmailConfigured, sendPasswordResetEmail } from '../lib/email';
+import { countRemainingRecoveryCodes, parseUserPreferences } from '../lib/settings';
 import {
   createTotpUri,
   decryptMfaSecret,
@@ -47,6 +48,28 @@ const LOGIN_WINDOW_MS = positiveIntegerSetting('LOGIN_RATE_LIMIT_WINDOW_MS', 15 
 const LOGIN_ATTEMPT_LIMIT = positiveIntegerSetting('LOGIN_RATE_LIMIT_MAX_ATTEMPTS', 10);
 const mfaAttempts = new Map<string, { count: number; windowStartedAt: number }>();
 const resetAttempts = new Map<string, { count: number; windowStartedAt: number }>();
+
+function formatAuthUser(user: {
+  id: number;
+  name: string;
+  email: string;
+  mfaEnabled: boolean;
+  mfaRecoveryCodes: string | null;
+  preferences: string | null;
+  role: { name: string };
+}) {
+  return {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    role: user.role.name,
+    mfaEnabled: user.mfaEnabled,
+    recoveryCodesRemaining: user.mfaEnabled ? countRemainingRecoveryCodes(user.mfaRecoveryCodes) : 0,
+    mfaRequiredByPolicy:
+      process.env.REQUIRE_PRIVILEGED_MFA === 'true' && MFA_REQUIRED_ROLES.has(user.role.name),
+    preferences: parseUserPreferences(user.preferences),
+  };
+}
 function allowResetAttempt(address: string) {
   const now = Date.now();
   const previous = resetAttempts.get(address);
@@ -127,7 +150,7 @@ router.post('/login', async (req: Request, res: Response) => {
           role: user.role.name,
           sessionVersion: user.sessionVersion,
         }),
-        user: { id: user.id, name: user.name, email: user.email, role: user.role.name },
+        user: formatAuthUser(user),
       },
     });
   } catch {
@@ -225,7 +248,11 @@ router.post('/mfa/confirm', async (req: Request, res: Response) => {
       success: true,
       data: {
         token: createAccessToken({ id: user.id, role: user.role.name, sessionVersion: challenge.sessionVersion + 1 }),
-        user: { id: user.id, name: user.name, email: user.email, role: user.role.name },
+        user: formatAuthUser({
+          ...user,
+          mfaEnabled: true,
+          mfaRecoveryCodes: JSON.stringify(recoveryCodes.map(hashRecoveryCode)),
+        }),
         recoveryCodes,
       },
     });
@@ -295,7 +322,7 @@ router.post('/mfa/verify', async (req: Request, res: Response) => {
       success: true,
       data: {
         token: createAccessToken({ id: user.id, role: user.role.name, sessionVersion: user.sessionVersion }),
-        user: { id: user.id, name: user.name, email: user.email, role: user.role.name },
+        user: formatAuthUser(user),
       },
     });
   } catch {
@@ -316,7 +343,7 @@ router.get('/me', requireAuth, async (req: AuthenticatedRequest, res: Response) 
 
     res.json({
       success: true,
-      data: { id: user.id, name: user.name, email: user.email, role: user.role.name },
+      data: formatAuthUser(user),
     });
   } catch {
     res.status(500).json({ success: false, error: 'Unable to load user profile' });
@@ -342,15 +369,37 @@ router.patch('/me', requireAuth, async (req: AuthenticatedRequest, res: Response
     }
 
     const user = await prisma.$transaction(async (database) => {
+      const current = await database.user.findUnique({
+        where: { id: req.user!.id },
+        select: { preferences: true },
+      });
+      const updateData: {
+        name?: string;
+        email?: string;
+        preferences?: string;
+      } = {};
+      if (result.data.name !== undefined) updateData.name = result.data.name;
+      if (result.data.email !== undefined) updateData.email = result.data.email;
+      if (result.data.preferences !== undefined) {
+        const mergedPreferences = {
+          ...parseUserPreferences(current?.preferences),
+          ...result.data.preferences,
+        };
+        updateData.preferences = JSON.stringify(mergedPreferences);
+      }
+
       const updated = await database.user.update({
         where: { id: req.user!.id },
-        data: result.data,
+        data: updateData,
         include: { role: true },
       });
       await database.auditLog.create({
         data: {
           userId: req.user!.id,
-          action: 'AUTH_PROFILE_UPDATED',
+          action:
+            result.data.name === undefined && result.data.email === undefined
+              ? 'AUTH_PREFERENCES_UPDATED'
+              : 'AUTH_PROFILE_UPDATED',
           entity: 'User',
           entityId: req.user!.id,
           details: JSON.stringify({ fields: Object.keys(result.data) }),
@@ -361,10 +410,247 @@ router.patch('/me', requireAuth, async (req: AuthenticatedRequest, res: Response
 
     res.json({
       success: true,
-      data: { id: user.id, name: user.name, email: user.email, role: user.role.name },
+      data: formatAuthUser(user),
     });
   } catch {
     sendApiError(res, 503, 'PROFILE_UPDATE_FAILED', 'Unable to update user profile');
+  }
+});
+
+router.post('/mfa/enroll/start', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: req.user!.id },
+      select: { id: true, email: true, active: true, mfaEnabled: true },
+    });
+    if (!user || !user.active) {
+      res.status(401).json({ success: false, error: 'Authentication required' });
+      return;
+    }
+    if (user.mfaEnabled) {
+      res.status(409).json({ success: false, error: 'Two-factor authentication is already enabled on this account' });
+      return;
+    }
+
+    const secret = generateTotpSecret();
+    const staged = await prisma.user.updateMany({
+      where: { id: user.id, active: true, mfaEnabled: false },
+      data: {
+        mfaSecretEncrypted: encryptMfaSecret(secret),
+        mfaRecoveryCodes: null,
+        mfaLastUsedStep: null,
+      },
+    });
+    if (staged.count !== 1) {
+      res.status(409).json({ success: false, error: 'Two-factor authentication state changed; retry' });
+      return;
+    }
+
+    res.json({
+      success: true,
+      data: { secret, otpauthUrl: createTotpUri(secret, user.email) },
+    });
+  } catch {
+    sendApiError(res, 500, 'MFA_ENROLL_START_FAILED', 'Unable to start two-factor authentication setup');
+  }
+});
+
+router.post('/mfa/enroll/confirm', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const input = z.object({ code: z.string().trim().regex(/^\d{6}$/u) }).safeParse(req.body);
+  if (!input.success) {
+    sendApiError(res, 400, 'VALIDATION_ERROR', 'Enter the six-digit code from your authenticator app');
+    return;
+  }
+
+  try {
+    if (!allowMfaAttempt(req.user!.id)) {
+      res.status(429).json({ success: false, error: 'Too many MFA verification attempts. Try again later.' });
+      return;
+    }
+    const user = await prisma.user.findUnique({
+      where: { id: req.user!.id },
+      select: { id: true, active: true, mfaEnabled: true, mfaSecretEncrypted: true },
+    });
+    if (!user || !user.active || user.mfaEnabled || !user.mfaSecretEncrypted) {
+      res.status(409).json({ success: false, error: 'Start two-factor authentication setup before confirming a code' });
+      return;
+    }
+
+    const secret = decryptMfaSecret(user.mfaSecretEncrypted);
+    const acceptedStep = verifyTotp(secret, input.data.code);
+    if (acceptedStep === null) {
+      res.status(401).json({ success: false, error: 'The authenticator code is invalid or expired' });
+      return;
+    }
+
+    const recoveryCodes = generateRecoveryCodes();
+    const updated = await prisma.$transaction(async (database) => {
+      const result = await database.user.updateMany({
+        where: { id: user.id, mfaEnabled: false },
+        data: {
+          mfaEnabled: true,
+          mfaLastUsedStep: acceptedStep,
+          mfaRecoveryCodes: JSON.stringify(recoveryCodes.map(hashRecoveryCode)),
+        },
+      });
+      if (result.count !== 1) return false;
+      await database.auditLog.create({
+        data: { userId: user.id, action: 'AUTH_MFA_ENABLED', entity: 'User', entityId: user.id },
+      });
+      return true;
+    });
+    if (!updated) {
+      res.status(409).json({ success: false, error: 'Two-factor authentication is already enabled' });
+      return;
+    }
+    mfaAttempts.delete(String(user.id));
+    res.json({
+      success: true,
+      data: {
+        mfaEnabled: true,
+        recoveryCodes,
+        recoveryCodesRemaining: recoveryCodes.length,
+      },
+    });
+  } catch {
+    sendApiError(res, 500, 'MFA_ENROLL_CONFIRM_FAILED', 'Unable to enable two-factor authentication');
+  }
+});
+
+router.post('/mfa/recovery-codes/regenerate', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const input = z.object({ currentPassword: z.string().min(8).max(100) }).safeParse(req.body);
+  if (!input.success) {
+    sendApiError(res, 400, 'VALIDATION_ERROR', 'Enter your current password to regenerate recovery codes');
+    return;
+  }
+
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: req.user!.id },
+      select: { id: true, passwordHash: true, mfaEnabled: true },
+    });
+    if (!user || !(await bcrypt.compare(input.data.currentPassword, user.passwordHash))) {
+      res.status(401).json({ success: false, error: 'Current password is incorrect' });
+      return;
+    }
+    if (!user.mfaEnabled) {
+      res.status(409).json({ success: false, error: 'Enable two-factor authentication before regenerating recovery codes' });
+      return;
+    }
+
+    const recoveryCodes = generateRecoveryCodes();
+    await prisma.$transaction(async (database) => {
+      await database.user.update({
+        where: { id: user.id },
+        data: { mfaRecoveryCodes: JSON.stringify(recoveryCodes.map(hashRecoveryCode)) },
+      });
+      await database.auditLog.create({
+        data: { userId: user.id, action: 'AUTH_MFA_RECOVERY_REGENERATED', entity: 'User', entityId: user.id },
+      });
+    });
+
+    res.json({
+      success: true,
+      data: {
+        recoveryCodes,
+        recoveryCodesRemaining: recoveryCodes.length,
+      },
+    });
+  } catch {
+    sendApiError(res, 500, 'MFA_RECOVERY_REGENERATE_FAILED', 'Unable to regenerate recovery codes');
+  }
+});
+
+router.post('/mfa/disable', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  const input = z.object({ currentPassword: z.string().min(8).max(100) }).safeParse(req.body);
+  if (!input.success) {
+    sendApiError(res, 400, 'VALIDATION_ERROR', 'Enter your current password to disable two-factor authentication');
+    return;
+  }
+
+  try {
+    const user = await prisma.user.findUnique({
+      where: { id: req.user!.id },
+      include: { role: true },
+    });
+    if (!user || !(await bcrypt.compare(input.data.currentPassword, user.passwordHash))) {
+      res.status(401).json({ success: false, error: 'Current password is incorrect' });
+      return;
+    }
+    if (!user.mfaEnabled) {
+      res.status(409).json({ success: false, error: 'Two-factor authentication is not enabled on this account' });
+      return;
+    }
+    if (process.env.REQUIRE_PRIVILEGED_MFA === 'true' && MFA_REQUIRED_ROLES.has(user.role.name)) {
+      sendApiError(
+        res,
+        409,
+        'MFA_REQUIRED_BY_POLICY',
+        'Two-factor authentication is required by server security policy for your role',
+      );
+      return;
+    }
+
+    await prisma.$transaction(async (database) => {
+      await database.user.update({
+        where: { id: user.id },
+        data: {
+          mfaEnabled: false,
+          mfaSecretEncrypted: null,
+          mfaRecoveryCodes: null,
+          mfaLastUsedStep: null,
+        },
+      });
+      await database.auditLog.create({
+        data: { userId: user.id, action: 'AUTH_MFA_DISABLED', entity: 'User', entityId: user.id },
+      });
+    });
+
+    res.json({
+      success: true,
+      data: { mfaEnabled: false, recoveryCodesRemaining: 0 },
+    });
+  } catch {
+    sendApiError(res, 500, 'MFA_DISABLE_FAILED', 'Unable to disable two-factor authentication');
+  }
+});
+
+router.post('/sessions/revoke-all', requireAuth, async (req: AuthenticatedRequest, res: Response) => {
+  try {
+    const updated = await prisma.$transaction(async (database) => {
+      const user = await database.user.update({
+        where: { id: req.user!.id },
+        data: { sessionVersion: { increment: 1 } },
+        include: { role: true },
+      });
+      await database.auditLog.create({
+        data: { userId: req.user!.id, action: 'AUTH_SESSIONS_REVOKED', entity: 'User', entityId: req.user!.id },
+      });
+      return user;
+    });
+
+    const authorization = req.header('authorization');
+    const previousToken = authorization?.startsWith('Bearer ') ? authorization.slice(7) : undefined;
+    if (previousToken) {
+      await revokeAccessToken(previousToken).catch(() => undefined);
+    }
+
+    const token = createAccessToken({
+      id: updated.id,
+      role: updated.role.name,
+      sessionVersion: updated.sessionVersion,
+    });
+
+    res.json({
+      success: true,
+      data: {
+        token,
+        user: formatAuthUser(updated),
+        revokedOtherSessions: true,
+      },
+    });
+  } catch {
+    sendApiError(res, 500, 'SESSION_REVOKE_FAILED', 'Unable to revoke active sessions');
   }
 });
 

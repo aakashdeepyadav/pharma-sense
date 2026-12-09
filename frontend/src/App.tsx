@@ -7,6 +7,16 @@ import {
 import { BrowserMultiFormatReader, type IScannerControls } from "@zxing/browser";
 import QRCode from "qrcode";
 import { apiFetch, fetchAllPages, readAllPages } from "./api";
+import { SettingsScreen } from "./SettingsScreen";
+import {
+  DEFAULT_USER_PREFERENCES,
+  DEFAULT_WORKSPACE_SETTINGS,
+  type SettingsSession,
+  type SettingsTab,
+  type SystemCapabilities,
+  type UserPreferences,
+  type WorkspaceSettings,
+} from "./settingsTypes";
 import "./App.css";
 
 type Medicine = {
@@ -295,17 +305,6 @@ type UserForm = {
   active: boolean;
 };
 
-type PasswordChangeForm = {
-  currentPassword: string;
-  newPassword: string;
-  confirmPassword: string;
-};
-
-type ProfileForm = {
-  name: string;
-  email: string;
-};
-
 type BatchForm = {
   medicineId: string;
   supplierId: string;
@@ -344,10 +343,7 @@ type StockForm = {
   notes: string;
 };
 
-type Session = {
-  token: string;
-  user: { id?: number; name: string; email?: string; role: string };
-};
+type Session = SettingsSession;
 
 type MfaFlow =
   | { stage: "verify"; challengeToken: string }
@@ -654,6 +650,24 @@ function readStoredSession(): Session | null {
   } catch {
     localStorage.removeItem("pharmasense-session");
     return null;
+  }
+}
+
+function readStoredPreferences(session: Session | null): UserPreferences {
+  const fromSession = session?.user?.preferences;
+  try {
+    const raw = localStorage.getItem("pharmasense-preferences");
+    const parsed = raw ? (JSON.parse(raw) as Partial<UserPreferences>) : {};
+    return {
+      ...DEFAULT_USER_PREFERENCES,
+      ...parsed,
+      ...(fromSession ?? {}),
+    };
+  } catch {
+    return {
+      ...DEFAULT_USER_PREFERENCES,
+      ...(fromSession ?? {}),
+    };
   }
 }
 
@@ -1156,6 +1170,13 @@ function NavIcon({ id }: { id: string }) {
           <path d="M16 3.13a4 4 0 0 1 0 7.75" />
         </svg>
       );
+    case "section-settings":
+      return (
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3" />
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+        </svg>
+      );
     default:
       return null;
   }
@@ -1256,19 +1277,15 @@ function App() {
     roleId: "",
     active: true,
   });
-  const [passwordChangeOpen, setPasswordChangeOpen] = useState(false);
-  const [passwordChangeForm, setPasswordChangeForm] =
-    useState<PasswordChangeForm>({
-      currentPassword: "",
-      newPassword: "",
-      confirmPassword: "",
-    });
-  const [profileEditOpen, setProfileEditOpen] = useState(false);
-  const [profileForm, setProfileForm] = useState<ProfileForm>({
-    name: "",
-    email: "",
-  });
-  const [accountSettingsOpen, setAccountSettingsOpen] = useState(false);
+  const [userPreferences, setUserPreferences] = useState<UserPreferences>(() =>
+    readStoredPreferences(readStoredSession()),
+  );
+  const [workspaceSettings, setWorkspaceSettings] = useState<WorkspaceSettings>(
+    DEFAULT_WORKSPACE_SETTINGS,
+  );
+  const [systemCapabilities, setSystemCapabilities] =
+    useState<SystemCapabilities | null>(null);
+  const [settingsTab, setSettingsTab] = useState<SettingsTab>("profile");
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [reloadCounter, setReloadCounter] = useState(0);
   const [demoSeedOpen, setDemoSeedOpen] = useState(false);
@@ -1515,14 +1532,52 @@ function App() {
     priorities: ["Monitor inventory", "Review alerts", "Escalate issues"],
   };
 
+  const sessionToken = session?.token ?? null;
+  const sessionRole = session?.user.role ?? null;
+
   useEffect(() => {
-    if (!session) {
+    if (!sessionToken || !sessionRole) {
       return;
     }
 
     const loadInventory = async () => {
       try {
-        const headers = { Authorization: `Bearer ${session.token}` };
+        const headers = { Authorization: `Bearer ${sessionToken}` };
+        let activeWorkspace = DEFAULT_WORKSPACE_SETTINGS;
+        try {
+          const settingsResponse = await apiFetch("/api/v1/settings", { headers });
+          if (settingsResponse.status === 401) {
+            localStorage.removeItem("pharmasense-session");
+            setSession(null);
+            setLoginError("Your session has expired or is no longer valid. Please sign in again.");
+            return;
+          }
+          if (settingsResponse.ok) {
+            const settingsJson = (await settingsResponse.json()) as {
+              success?: boolean;
+              data?: {
+                workspace?: WorkspaceSettings;
+                capabilities?: SystemCapabilities;
+              };
+            };
+            const ws = settingsJson.data?.workspace;
+            if (
+              settingsJson.success &&
+              ws &&
+              !Array.isArray(ws) &&
+              typeof ws.expiryWarningDays === "number"
+            ) {
+              activeWorkspace = ws;
+              setWorkspaceSettings(ws);
+              if (settingsJson.data?.capabilities) {
+                setSystemCapabilities(settingsJson.data.capabilities);
+              }
+            }
+          }
+        } catch {
+          // Keep default workspace settings if endpoint is unavailable
+        }
+
         const [
           medicineResponse,
           categoryResponse,
@@ -1543,12 +1598,18 @@ function App() {
           apiFetch("/api/v1/inventory/transactions?pageSize=100", {
             headers,
           }),
-          apiFetch("/api/v1/alerts", { headers }),
+          apiFetch(
+            `/api/v1/alerts?expiryWarningDays=${activeWorkspace.expiryWarningDays}`,
+            { headers },
+          ),
           apiFetch("/api/v1/reports/summary", { headers }),
           apiFetch("/api/v1/reports/forecast-risk", { headers }),
-          apiFetch("/api/v1/reports/replenishment", { headers }),
+          apiFetch(
+            `/api/v1/reports/replenishment?window=${activeWorkspace.replenishmentWindowDays}&targetDays=${activeWorkspace.replenishmentTargetDays}`,
+            { headers },
+          ),
         ]);
-        const adminStatisticsResponse = session.user.role === "Admin"
+        const adminStatisticsResponse = sessionRole === "Admin"
           ? await apiFetch("/api/v1/reports/admin-statistics", { headers })
           : null;
         const responses = [
@@ -1651,15 +1712,15 @@ function App() {
           })
           .catch(() => {});
         if (
-          session.user.role === "Admin" ||
-          session.user.role === "Inventory Manager"
+          sessionRole === "Admin" ||
+          sessionRole === "Inventory Manager"
         ) {
           setAuditLogs(await fetchAllPages<AuditLog>("/api/v1/audit-logs", { headers }));
         } else {
           setAuditLogs([]);
         }
-        if (session.user.role === "Admin") {
-          const administration = await fetchUserAdministration(session.token);
+        if (sessionRole === "Admin") {
+          const administration = await fetchUserAdministration(sessionToken);
           setManagedUsers(administration.users);
           setManagedRoles(administration.roles);
         } else {
@@ -1667,6 +1728,43 @@ function App() {
           setManagedRoles([]);
           setAdminStatistics(null);
         }
+        void apiFetch("/api/v1/auth/me", { headers })
+          .then(async (res) => {
+            if (!res.ok) return;
+            const meJson = (await res.json()) as {
+              success?: boolean;
+              data?: Session["user"];
+            };
+            const meUser = meJson.data;
+            if (
+              meJson.success &&
+              meUser &&
+              !Array.isArray(meUser) &&
+              typeof meUser.name === "string"
+            ) {
+              setSession((current) => {
+                if (!current) return current;
+                const merged: Session = {
+                  ...current,
+                  user: {
+                    ...current.user,
+                    ...meUser,
+                  },
+                };
+                localStorage.setItem("pharmasense-session", JSON.stringify(merged));
+                return merged;
+              });
+              if (meUser.preferences) {
+                const nextPrefs = {
+                  ...DEFAULT_USER_PREFERENCES,
+                  ...meUser.preferences,
+                };
+                setUserPreferences(nextPrefs);
+                localStorage.setItem("pharmasense-preferences", JSON.stringify(nextPrefs));
+              }
+            }
+          })
+          .catch(() => {});
         setError("");
       } catch (requestError) {
         setError(
@@ -1680,7 +1778,7 @@ function App() {
     };
 
     void loadInventory();
-  }, [session, reloadCounter]);
+  }, [sessionToken, sessionRole, reloadCounter]);
 
   const handleDemoSeed = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -1786,6 +1884,16 @@ function App() {
 
   const startAuthenticatedSession = (nextSession: Session) => {
     localStorage.setItem("pharmasense-session", JSON.stringify(nextSession));
+    const prefs = readStoredPreferences(nextSession);
+    setUserPreferences(prefs);
+    localStorage.setItem("pharmasense-preferences", JSON.stringify(prefs));
+    const targetSection = prefs.defaultSection;
+    const roleAllowed =
+      targetSection &&
+      (targetSection !== "section-users" || nextSession.user.role === "Admin") &&
+      (targetSection !== "section-audit" ||
+        ["Admin", "Inventory Manager"].includes(nextSession.user.role));
+    setActiveNavTab(roleAllowed ? targetSection : "all");
     setLoading(true);
     setMfaFlow(null);
     setSession(nextSession);
@@ -1937,9 +2045,21 @@ function App() {
   };
 
 
-  const exportAuditLogs = () => {
+  const downloadCsvRows = (filename: string, rows: string[][]) => {
     const escapeCsv = (value: string) => `"${value.replaceAll('"', '""')}"`;
-    const rows = [
+    const csv = rows.map((row) => row.map(escapeCsv).join(",")).join("\r\n");
+    const downloadUrl = URL.createObjectURL(
+      new Blob([csv], { type: "text/csv;charset=utf-8" }),
+    );
+    const link = document.createElement("a");
+    link.href = downloadUrl;
+    link.download = filename;
+    link.click();
+    URL.revokeObjectURL(downloadUrl);
+  };
+
+  const exportAuditLogs = () => {
+    downloadCsvRows(`pharmasense-audit-${new Date().toISOString().slice(0, 10)}.csv`, [
       ["Time", "Action", "Entity", "User", "Details"],
       ...auditLogs.map((log) => [
         new Date(log.createdAt).toISOString(),
@@ -1948,16 +2068,35 @@ function App() {
         `${log.user.name} (${log.user.role.name})`,
         log.details ?? "",
       ]),
-    ];
-    const csv = rows.map((row) => row.map(escapeCsv).join(",")).join("\r\n");
-    const downloadUrl = URL.createObjectURL(
-      new Blob([csv], { type: "text/csv;charset=utf-8" }),
-    );
-    const link = document.createElement("a");
-    link.href = downloadUrl;
-    link.download = `pharmasense-audit-${new Date().toISOString().slice(0, 10)}.csv`;
-    link.click();
-    URL.revokeObjectURL(downloadUrl);
+    ]);
+  };
+
+  const exportMedicinesCsv = () => {
+    downloadCsvRows(`pharmasense-catalog-${new Date().toISOString().slice(0, 10)}.csv`, [
+      ["Generic Name", "Brand Name", "Manufacturer", "Dosage Form", "Unit", "Barcode", "Reorder Level", "Available Stock", "Active"],
+      ...medicines.map((med) => [
+        med.genericName,
+        med.brandName,
+        med.manufacturer ?? "",
+        med.dosageForm ?? "",
+        med.unit,
+        med.barcode ?? "",
+        String(med.reorderLevel),
+        String(availableMedicineUnits(med)),
+        med.active ? "Active" : "Inactive",
+      ]),
+    ]);
+  };
+
+  const exportSuppliersCsv = () => {
+    downloadCsvRows(`pharmasense-suppliers-${new Date().toISOString().slice(0, 10)}.csv`, [
+      ["Supplier Name", "Contact Info", "Batch Count"],
+      ...suppliers.map((sup) => [
+        sup.name,
+        sup.contactInfo ?? "",
+        String(sup._count?.batches ?? 0),
+      ]),
+    ]);
   };
 
   const refreshUserAdministration = async () => {
@@ -2004,8 +2143,8 @@ function App() {
       dosageForm: "",
       barcode: "",
       active: true,
-      unit: "Tablet",
-      reorderLevel: "0",
+      unit: userPreferences.defaultMedicineUnit || "Tablet",
+      reorderLevel: String(userPreferences.defaultReorderLevel ?? 0),
     });
     setFormError("");
     setFormScanNotice("");
@@ -2845,108 +2984,28 @@ function App() {
     }
   };
 
-  const handlePasswordChange = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!session) return;
-    if (passwordChangeForm.newPassword !== passwordChangeForm.confirmPassword) {
-      setFormError("New passwords do not match.");
-      return;
-    }
-
-    setSaving(true);
-    setFormError("");
-    try {
-      const response = await apiFetch("/api/v1/auth/change-password", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.token}`,
-        },
-        body: JSON.stringify({
-          currentPassword: passwordChangeForm.currentPassword,
-          newPassword: passwordChangeForm.newPassword,
-        }),
-      });
-      const result = (await response.json()) as {
-        success?: boolean;
-        error?: string | ApiErrorPayload;
-      };
-      if (!response.ok || !result.success) {
-        throw new Error(
-          extractErrorMessage(result, "Unable to change password."),
-        );
-      }
-
-      localStorage.removeItem("pharmasense-session");
-      setPasswordChangeOpen(false);
-      setPasswordChangeForm({
-        currentPassword: "",
-        newPassword: "",
-        confirmPassword: "",
-      });
-      setSession(null);
-      setLoginError("Password changed. Sign in again with your new password.");
-    } catch (requestError) {
-      setFormError(
-        requestError instanceof Error
-          ? requestError.message
-          : "Unable to change password.",
-      );
-    } finally {
-      setSaving(false);
-    }
+  const handleSettingsSessionUpdate = (nextSession: Session) => {
+    localStorage.setItem("pharmasense-session", JSON.stringify(nextSession));
+    setSession(nextSession);
+    void refreshAuditLogs();
   };
 
-  const handleProfileSave = async (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (!session) return;
+  const handleSettingsSessionCleared = (notice: string) => {
+    localStorage.removeItem("pharmasense-session");
+    setSession(null);
+    setForecastBaseline(null);
+    setForecastMl(null);
+    setLoginError(notice);
+  };
 
-    setSaving(true);
-    setFormError("");
-    try {
-      const response = await apiFetch("/api/v1/auth/me", {
-        method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${session.token}`,
-        },
-        body: JSON.stringify(profileForm),
-      });
-      const result = (await response.json()) as {
-        success?: boolean;
-        data?: { name: string; email: string; role: string };
-        error?: string | ApiErrorPayload;
-      };
-      if (!response.ok || !result.success || !result.data) {
-        throw new Error(
-          extractErrorMessage(result, "Unable to update profile."),
-        );
-      }
+  const handlePreferencesUpdate = (nextPrefs: UserPreferences) => {
+    setUserPreferences(nextPrefs);
+    localStorage.setItem("pharmasense-preferences", JSON.stringify(nextPrefs));
+  };
 
-      const updatedSession = {
-        ...session,
-        user: {
-          ...session.user,
-          name: result.data.name,
-          email: result.data.email,
-          role: result.data.role,
-        },
-      };
-      localStorage.setItem(
-        "pharmasense-session",
-        JSON.stringify(updatedSession),
-      );
-      setSession(updatedSession);
-      setProfileEditOpen(false);
-    } catch (requestError) {
-      setFormError(
-        requestError instanceof Error
-          ? requestError.message
-          : "Unable to update profile.",
-      );
-    } finally {
-      setSaving(false);
-    }
+  const handleWorkspaceSettingsUpdate = (nextWorkspace: WorkspaceSettings) => {
+    setWorkspaceSettings(nextWorkspace);
+    setReloadCounter((count) => count + 1);
   };
 
   const defaultForecastMedicineId =
@@ -2967,7 +3026,7 @@ function App() {
     session && effectiveForecastMedicineId !== null ? lightGbmPrediction : null;
 
   useEffect(() => {
-    if (!session || effectiveForecastMedicineId === null) {
+    if (!sessionToken || effectiveForecastMedicineId === null) {
       return;
     }
 
@@ -2975,9 +3034,9 @@ function App() {
     const fetchBaseline = async () => {
       try {
         const response = await apiFetch(
-          `/api/v1/reports/forecast-baseline?medicineId=${effectiveForecastMedicineId}&window=7&horizon=7`,
+          `/api/v1/reports/forecast-baseline?medicineId=${effectiveForecastMedicineId}&window=${workspaceSettings.forecastWindowDays}&horizon=${workspaceSettings.forecastHorizonDays}`,
           {
-            headers: { Authorization: `Bearer ${session.token}` },
+            headers: { Authorization: `Bearer ${sessionToken}` },
           },
         );
         if (!response.ok) {
@@ -3009,10 +3068,15 @@ function App() {
     return () => {
       isMounted = false;
     };
-  }, [session, effectiveForecastMedicineId]);
+  }, [
+    sessionToken,
+    effectiveForecastMedicineId,
+    workspaceSettings.forecastWindowDays,
+    workspaceSettings.forecastHorizonDays,
+  ]);
 
   useEffect(() => {
-    if (!session || effectiveForecastMedicineId === null) {
+    if (!sessionToken || effectiveForecastMedicineId === null) {
       return;
     }
 
@@ -3020,8 +3084,8 @@ function App() {
     const fetchLightGbmPrediction = async () => {
       try {
         const response = await apiFetch(
-          `/api/v1/reports/forecast-ml/predictions?medicineId=${effectiveForecastMedicineId}`,
-          { headers: { Authorization: `Bearer ${session.token}` } },
+          `/api/v1/reports/forecast-ml/predictions?medicineId=${effectiveForecastMedicineId}&horizon=${workspaceSettings.forecastHorizonDays}`,
+          { headers: { Authorization: `Bearer ${sessionToken}` } },
         );
         if (!response.ok) {
           if (isMounted) setLightGbmPrediction(null);
@@ -3048,7 +3112,7 @@ function App() {
     return () => {
       isMounted = false;
     };
-  }, [session, effectiveForecastMedicineId]);
+  }, [sessionToken, effectiveForecastMedicineId, workspaceSettings.forecastHorizonDays]);
 
   if (!session || resetToken) {
     return (
@@ -3448,6 +3512,10 @@ function App() {
           : []),
       ],
     },
+    {
+      group: "05 · System & Account",
+      items: [{ id: "section-settings", label: "Settings" }],
+    },
   ];
 
   const activeSectionLabel =
@@ -3456,7 +3524,11 @@ function App() {
       .find((item) => item.id === activeNavTab)?.label ?? "Section";
 
   return (
-    <div className="dashboard-shell min-h-screen">
+    <div
+      className={`dashboard-shell min-h-screen ${
+        userPreferences.tableDensity === "compact" ? "density-compact" : ""
+      }`}
+    >
       <div className="dashboard-layout">
         <aside className="telemetry-sidebar">
           <div className="flex flex-col flex-1 min-h-0">
@@ -3469,7 +3541,7 @@ function App() {
                 </div>
                 <div className="min-w-0">
                   <p className="text-sm font-bold text-white tracking-tight truncate">
-                    PharmaSense
+                    {workspaceSettings.pharmacyName || "PharmaSense"}
                   </p>
                   <div className="flex items-center gap-1.5">
                     <span className="w-1.5 h-1.5 rounded-full bg-teal-300 shrink-0" />
@@ -3543,7 +3615,12 @@ function App() {
             </nav>
           </div>
 
-          <div className="hidden lg:flex items-center gap-2.5 shrink-0 border-t border-teal-600/60 bg-teal-950/30 px-4 py-3">
+          <button
+            type="button"
+            onClick={() => navigateToSection("section-settings")}
+            title="Open Settings"
+            className="hidden lg:flex w-full items-center gap-2.5 shrink-0 border-t border-teal-600/60 bg-teal-950/30 px-4 py-3 text-left transition hover:bg-teal-950/50 !rounded-none"
+          >
             <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-teal-50 border border-teal-200 text-xs font-semibold text-teal-900">
               {session.user.name
                 .split(" ")
@@ -3552,15 +3629,15 @@ function App() {
                 .slice(0, 2)
                 .toUpperCase()}
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold text-white truncate">
                 {session.user.name}
               </p>
               <p className="text-[11px] text-teal-100/90 truncate">
-                {session.user.role}
+                {session.user.role} · Settings
               </p>
             </div>
-          </div>
+          </button>
         </aside>
 
         <div className="dashboard-main">
@@ -3610,7 +3687,11 @@ function App() {
                 <BarcodeScanner
                   embedded
                   onDetected={(value) => {
-                    void handleGlobalScanLookup(value, scanHint);
+                    if (userPreferences.autoLookupOnScan) {
+                      void handleGlobalScanLookup(value, scanHint);
+                    } else {
+                      setScanManualCode(value);
+                    }
                   }}
                   onClose={closeBarcodeScanner}
                 />
@@ -3999,25 +4080,15 @@ function App() {
               <span className="hidden sm:inline text-[9px] font-mono px-1 rounded bg-slate-100 border border-slate-200 text-slate-500">⌘B</span>
             </button>
             <button
-              onClick={() => setAccountSettingsOpen((isOpen) => !isOpen)}
-              aria-expanded={accountSettingsOpen}
-              className="hidden sm:inline-flex rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition hover:bg-slate-50 hover:text-slate-900"
+              type="button"
+              onClick={() => navigateToSection("section-settings")}
+              className={`hidden sm:inline-flex rounded-lg border px-2.5 py-1 text-xs font-medium whitespace-nowrap transition ${
+                activeNavTab === "section-settings"
+                  ? "border-teal-700 bg-teal-700 text-white"
+                  : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 hover:text-slate-900"
+              }`}
             >
               Account settings
-            </button>
-            <button
-              onClick={() => {
-                setFormError("");
-                setPasswordChangeForm({
-                  currentPassword: "",
-                  newPassword: "",
-                  confirmPassword: "",
-                });
-                setPasswordChangeOpen(true);
-              }}
-              className="hidden sm:inline-flex rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 whitespace-nowrap transition hover:bg-slate-50 hover:text-slate-900"
-            >
-              Change password
             </button>
             <button
               onClick={() => void handleLogout()}
@@ -4034,83 +4105,10 @@ function App() {
             </button>
           </div>
         </div>
-
-        {accountSettingsOpen && (
-          <section
-            aria-label="Account settings"
-            className="max-w-[1400px] mx-auto mt-3 border-t border-slate-200 pt-3"
-          >
-            <div className="flex flex-col gap-3 md:flex-row md:items-end md:justify-between">
-              <div>
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Account settings
-                </h2>
-                <p className="mt-0.5 text-xs text-slate-500">
-                  {roleMeta.description}
-                </p>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  onClick={() => {
-                    setFormError("");
-                    setProfileForm({
-                      name: session.user.name,
-                      email: session.user.email ?? "",
-                    });
-                    setProfileEditOpen(true);
-                  }}
-                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
-                >
-                  Edit profile
-                </button>
-                <button
-                  onClick={() => {
-                    setFormError("");
-                    setPasswordChangeForm({
-                      currentPassword: "",
-                      newPassword: "",
-                      confirmPassword: "",
-                    });
-                    setPasswordChangeOpen(true);
-                  }}
-                  className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900"
-                >
-                  Change password
-                </button>
-              </div>
-            </div>
-            <dl className="mt-3 grid gap-3 sm:grid-cols-3">
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Name
-                </dt>
-                <dd className="mt-0.5 text-sm font-semibold text-slate-900">
-                  {session.user.name}
-                </dd>
-              </div>
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Email
-                </dt>
-                <dd className="mt-0.5 text-sm break-words font-semibold text-slate-900">
-                  {session.user.email ?? "Not provided by the API"}
-                </dd>
-              </div>
-              <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
-                <dt className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
-                  Role and access
-                </dt>
-                <dd className="mt-0.5 text-sm font-semibold text-teal-700">
-                  {session.user.role}
-                </dd>
-              </div>
-            </dl>
-          </section>
-        )}
       </header>
 
           <div className="dashboard-container p-4 pb-24 sm:p-5 sm:pb-24 lg:p-6">
-        {(canWriteMedicines || canReceiveStock || canManageSuppliers || canManageUsers) && (
+        {activeNavTab !== "section-settings" && (canWriteMedicines || canReceiveStock || canManageSuppliers || canManageUsers) && (
           <div className="mb-4 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2 overflow-x-auto pb-1 sm:pb-0 sm:flex-wrap min-w-0">
               {canWriteMedicines && (
@@ -4860,200 +4858,6 @@ function App() {
                   : editingUser
                     ? "Save changes"
                     : "Create user"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {passwordChangeOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setPasswordChangeOpen(false);
-          }}
-        >
-          <form
-            onSubmit={handlePasswordChange}
-            aria-labelledby="password-change-title"
-            aria-modal="true"
-            role="dialog"
-            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
-          >
-            <div className="mb-5 flex items-center justify-between border-b border-slate-200 pb-4">
-              <h2
-                id="password-change-title"
-                className="text-xl font-bold text-slate-900"
-              >
-                Change password
-              </h2>
-              <button
-                type="button"
-                onClick={() => setPasswordChangeOpen(false)}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-              >
-                Close
-              </button>
-            </div>
-            {formError && (
-              <p
-                role="alert"
-                className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"
-              >
-                {formError}
-              </p>
-            )}
-            <div className="space-y-4">
-              <label className="block text-sm font-medium text-slate-600">
-                Current password
-                <input
-                  type="password"
-                  value={passwordChangeForm.currentPassword}
-                  onChange={(event) =>
-                    setPasswordChangeForm({
-                      ...passwordChangeForm,
-                      currentPassword: event.target.value,
-                    })
-                  }
-                  autoComplete="current-password"
-                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
-                  required
-                />
-              </label>
-              <label className="block text-sm font-medium text-slate-600">
-                New password
-                <input
-                  type="password"
-                  value={passwordChangeForm.newPassword}
-                  onChange={(event) =>
-                    setPasswordChangeForm({
-                      ...passwordChangeForm,
-                      newPassword: event.target.value,
-                    })
-                  }
-                  autoComplete="new-password"
-                  minLength={12}
-                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
-                  required
-                />
-              </label>
-              <label className="block text-sm font-medium text-slate-600">
-                Confirm new password
-                <input
-                  type="password"
-                  value={passwordChangeForm.confirmPassword}
-                  onChange={(event) =>
-                    setPasswordChangeForm({
-                      ...passwordChangeForm,
-                      confirmPassword: event.target.value,
-                    })
-                  }
-                  autoComplete="new-password"
-                  minLength={12}
-                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
-                  required
-                />
-              </label>
-            </div>
-            <div className="mt-6 flex justify-end gap-3 border-t border-slate-200 pt-4">
-              <button
-                type="button"
-                onClick={() => setPasswordChangeOpen(false)}
-                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {saving ? "Changing..." : "Change password"}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
-
-      {profileEditOpen && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setProfileEditOpen(false);
-          }}
-        >
-          <form
-            onSubmit={handleProfileSave}
-            aria-labelledby="profile-edit-title"
-            aria-modal="true"
-            role="dialog"
-            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
-          >
-            <div className="mb-5 flex items-center justify-between border-b border-slate-200 pb-4">
-              <h2
-                id="profile-edit-title"
-                className="text-xl font-bold text-slate-900"
-              >
-                Edit profile
-              </h2>
-              <button
-                type="button"
-                onClick={() => setProfileEditOpen(false)}
-                className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-              >
-                Close
-              </button>
-            </div>
-            {formError && (
-              <p
-                role="alert"
-                className="mb-4 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700"
-              >
-                {formError}
-              </p>
-            )}
-            <div className="space-y-4">
-              <label className="block text-sm font-medium text-slate-600">
-                Name
-                <input
-                  value={profileForm.name}
-                  onChange={(event) =>
-                    setProfileForm({ ...profileForm, name: event.target.value })
-                  }
-                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
-                  required
-                />
-              </label>
-              <label className="block text-sm font-medium text-slate-600">
-                Email
-                <input
-                  type="email"
-                  value={profileForm.email}
-                  onChange={(event) =>
-                    setProfileForm({
-                      ...profileForm,
-                      email: event.target.value,
-                    })
-                  }
-                  className="mt-1.5 w-full rounded-lg border border-slate-200 bg-white text-slate-800 px-3 py-2"
-                  required
-                />
-              </label>
-            </div>
-            <div className="mt-6 flex justify-end gap-3 border-t border-slate-200 pt-4">
-              <button
-                type="button"
-                onClick={() => setProfileEditOpen(false)}
-                className="rounded-lg border border-slate-200 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
-              >
-                Cancel
-              </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {saving ? "Saving..." : "Save profile"}
               </button>
             </div>
           </form>
@@ -7301,15 +7105,16 @@ function App() {
           )}
 
           {showOnly("section-batches") && (() => {
+          const warningDays = workspaceSettings.expiryWarningDays;
           const attentionBatchesCount = batches.filter((b) => {
             const diffDays = (new Date(b.expiryDate).getTime() - Date.now()) / 86_400_000;
-            return isExpiryDatePast(b.expiryDate) || diffDays <= 30;
+            return isExpiryDatePast(b.expiryDate) || diffDays <= warningDays;
           }).length;
           const visibleBatches =
             batchExpiryFilter === "attention"
               ? batches.filter((b) => {
                   const diffDays = (new Date(b.expiryDate).getTime() - Date.now()) / 86_400_000;
-                  return isExpiryDatePast(b.expiryDate) || diffDays <= 30;
+                  return isExpiryDatePast(b.expiryDate) || diffDays <= warningDays;
                 })
               : batches;
 
@@ -7380,7 +7185,7 @@ function App() {
                       const expired = isExpiryDatePast(batch.expiryDate);
                       const daysUntilExpiry =
                         (new Date(batch.expiryDate).getTime() - Date.now()) / 86_400_000;
-                      const expiringSoon = !expired && daysUntilExpiry <= 30;
+                      const expiringSoon = !expired && daysUntilExpiry <= warningDays;
                       return (
                       <tr key={batch.id} className="hover:bg-slate-50 transition">
                         <td className="px-6 py-4 font-semibold text-slate-900">
@@ -7626,6 +7431,41 @@ function App() {
           )}
       </div>
       )}
+          {showOnly("section-settings") && (
+            <SettingsScreen
+              session={session}
+              roleMeta={roleMeta}
+              activeTab={settingsTab}
+              onTabChange={setSettingsTab}
+              userPreferences={userPreferences}
+              workspaceSettings={workspaceSettings}
+              capabilities={systemCapabilities}
+              mlAvailable={Boolean(forecastMl?.available)}
+              canWriteMedicines={canWriteMedicines}
+              canReceiveStock={canReceiveStock}
+              canManageSuppliers={canManageSuppliers}
+              canWriteStock={canWriteStock}
+              canAcknowledgeAlerts={canAcknowledgeAlerts}
+              canReviewReplenishment={canReviewReplenishment}
+              canViewAudit={canViewAudit}
+              canManageUsers={canManageUsers}
+              onSessionUpdate={handleSettingsSessionUpdate}
+              onSessionCleared={handleSettingsSessionCleared}
+              onPreferencesUpdate={handlePreferencesUpdate}
+              onWorkspaceSettingsUpdate={handleWorkspaceSettingsUpdate}
+              onNavigateSection={navigateToSection}
+              onOpenDemoSeed={() => {
+                setDemoSeedError("");
+                setDemoCredentialsCopied(false);
+                setDemoSeedOpen(true);
+              }}
+              onExportMedicines={exportMedicinesCsv}
+              onExportSuppliers={exportSuppliersCsv}
+              onExportAuditLogs={canViewAudit ? exportAuditLogs : undefined}
+              onLogout={handleLogout}
+              extractErrorMessage={extractErrorMessage}
+            />
+          )}
           </div>
         </div>
       </div>
@@ -7912,8 +7752,8 @@ function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    setMobileDrawerOpen(false);
-                    setAccountSettingsOpen((isOpen) => !isOpen);
+                    setSettingsTab("profile");
+                    navigateToSection("section-settings");
                   }}
                   className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
                 >
@@ -7922,14 +7762,8 @@ function App() {
                 <button
                   type="button"
                   onClick={() => {
-                    setMobileDrawerOpen(false);
-                    setFormError("");
-                    setPasswordChangeForm({
-                      currentPassword: "",
-                      newPassword: "",
-                      confirmPassword: "",
-                    });
-                    setPasswordChangeOpen(true);
+                    setSettingsTab("security");
+                    navigateToSection("section-settings");
                   }}
                   className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700"
                 >
