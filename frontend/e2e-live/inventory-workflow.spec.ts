@@ -78,7 +78,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "+ Supplier" })).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Receive purchase" }),
+    page.getByRole("button", { name: "New Purchase Order" }),
   ).toBeVisible();
 
   const restrictedToken = await page.evaluate(() => {
@@ -122,7 +122,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
     page.getByRole("cell", { name: medicineName, exact: true }),
   ).toBeVisible();
 
-  await page.getByRole("button", { name: "Receive stock" }).click();
+  await page.getByRole("button", { name: "Add Stock Batch" }).click();
   await page
     .getByRole("combobox", { name: "Medicine" })
     .selectOption({ label: `${medicineName} (${brandName})` });
@@ -133,7 +133,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   await page.getByLabel("Quantity received").fill("5");
   await page.getByLabel("Manufacturing date").fill(manufacturingDate);
   await page.getByLabel("Expiry date").fill(expiryDate);
-  await page.getByRole("button", { name: "Receive stock" }).last().click();
+  await page.getByRole("button", { name: "Add to stock" }).click();
   await openWorkspaceSection(page, /Batches & Expiry/);
   const receivedBatchesSection = page.locator("#section-batches");
   const batchRow = receivedBatchesSection
@@ -183,7 +183,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   const pastExpiryDate = new Date(Date.now() - 365 * 86_400_000)
     .toISOString()
     .slice(0, 10);
-  await page.getByRole("button", { name: "Receive stock" }).click();
+  await page.getByRole("button", { name: "Add Stock Batch" }).click();
   await page
     .getByRole("combobox", { name: "Medicine" })
     .selectOption({ label: `${medicineName} (${brandName})` });
@@ -191,7 +191,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   await page.getByLabel("Quantity received").fill("5");
   await page.getByLabel("Manufacturing date").fill(expiredManufacturingDate);
   await page.getByLabel("Expiry date").fill(pastExpiryDate);
-  await page.getByRole("button", { name: "Receive stock" }).last().click();
+  await page.getByRole("button", { name: "Add to stock" }).click();
 
   await openWorkspaceSection(page, /Batches & Expiry/);
   const expiredBatchRow = receivedBatchesSection
@@ -215,7 +215,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
 
   const purchaseBatchNumber = `E2E-PURCHASE-${suffix}`;
   const purchaseNote = `Purchase workflow ${suffix}`;
-  await page.getByRole("button", { name: "Receive purchase" }).click();
+  await page.getByRole("button", { name: "New Purchase Order" }).click();
   await page
     .getByRole("combobox", { name: "Medicine" })
     .selectOption({ label: `${alertMedicineName} (${alertBrandName})` });

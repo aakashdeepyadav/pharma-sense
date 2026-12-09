@@ -488,13 +488,13 @@ test("loads medicines beyond the first API page", async ({ page }) => {
   ).toBeVisible();
 });
 
-test("saves a purchase draft and receives it from purchase history", async ({
+test("saves a purchase draft and receives it from purchase orders", async ({
   page,
 }) => {
   await mockDashboardApi(page, "Admin");
   await signIn(page);
 
-  await page.getByRole("button", { name: "Receive purchase" }).click();
+  await page.getByRole("button", { name: "New Purchase Order" }).click();
   await page.getByRole("combobox", { name: "Medicine" }).selectOption("1");
   await page.getByRole("combobox", { name: "Supplier" }).selectOption("1");
   await page.getByLabel("Batch number", { exact: true }).fill("QA-DRAFT-BATCH");
@@ -513,13 +513,13 @@ test("saves a purchase draft and receives it from purchase history", async ({
     .getByRole("button", { name: /Purchase Orders/ })
     .click();
   const purchaseHistory = page
-    .getByRole("heading", { name: "Purchase history" })
+    .getByRole("heading", { name: "Purchase Orders" })
     .locator("xpath=../..");
   const purchaseRow = purchaseHistory.getByRole("row").filter({
     hasText: "QA medicine (3), QA medicine (2)",
   });
   await expect(purchaseRow).toContainText("DRAFT");
-  await purchaseRow.getByRole("button", { name: "Receive" }).click();
+  await purchaseRow.getByRole("button", { name: "Receive order" }).click();
   await expect(purchaseRow).toContainText("RECEIVED");
 });
 
@@ -529,7 +529,7 @@ test("keeps a failed immediate receipt as a recoverable draft", async ({
   await mockDashboardApi(page, "Admin", false, false, true);
   await signIn(page);
 
-  await page.getByRole("button", { name: "Receive purchase" }).click();
+  await page.getByRole("button", { name: "New Purchase Order" }).click();
   await page.getByRole("combobox", { name: "Medicine" }).selectOption("1");
   await page.getByRole("combobox", { name: "Supplier" }).selectOption("1");
   await page.getByLabel("Batch number").fill("QA-FAILED-RECEIPT");
@@ -537,19 +537,19 @@ test("keeps a failed immediate receipt as a recoverable draft", async ({
   await page.getByLabel("Expiry date").fill("2035-01-01");
   await page.getByRole("button", { name: "Create and receive" }).click();
 
-  await expect(page.getByText(/remains a draft; receive it from purchase history/)).toBeVisible();
+  await expect(page.getByText(/was saved as a draft; receive it from Purchase Orders/)).toBeVisible();
   await page
     .getByRole("navigation", { name: "Workspace navigation" })
     .getByRole("button", { name: /Purchase Orders/ })
     .click();
   const purchaseHistory = page
-    .getByRole("heading", { name: "Purchase history" })
+    .getByRole("heading", { name: "Purchase Orders" })
     .locator("xpath=../..");
   const purchaseRow = purchaseHistory.getByRole("row").filter({
     hasText: "QA medicine (1)",
   });
   await expect(purchaseRow).toContainText("DRAFT");
-  await expect(purchaseRow.getByRole("button", { name: "Receive" })).toBeVisible();
+  await expect(purchaseRow.getByRole("button", { name: "Receive order" })).toBeVisible();
 });
 
 test("keeps the sign-in form keyboard usable without mobile overflow", async ({
@@ -589,7 +589,10 @@ test("shows management and receiving actions to Admin", async ({ page }) => {
     page.getByRole("button", { name: "+ Add Medicine" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Receive purchase" }),
+    page.getByRole("button", { name: "New Purchase Order" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Add Stock Batch" }),
   ).toBeVisible();
   await page
     .getByRole("navigation", { name: "Workspace navigation" })
@@ -651,7 +654,10 @@ test("shows medicine and receiving actions to Pharmacist", async ({ page }) => {
     page.getByRole("button", { name: "+ Add Medicine" }),
   ).toBeVisible();
   await expect(
-    page.getByRole("button", { name: "Receive purchase" }),
+    page.getByRole("button", { name: "New Purchase Order" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Add Stock Batch" }),
   ).toBeVisible();
   await expect(page.getByRole("button", { name: "+ Supplier" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "+ User" })).toHaveCount(0);
@@ -676,7 +682,10 @@ test("shows supplier and audit tools to Inventory Manager", async ({ page }) => 
   await expect(page.getByRole("button", { name: "+ Supplier" })).toBeVisible();
   await expect(page.getByRole("button", { name: "+ User" })).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Receive purchase" }),
+    page.getByRole("button", { name: "New Purchase Order" }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: "Add Stock Batch" }),
   ).toBeVisible();
   const nav = page.getByRole("navigation", { name: "Workspace navigation" });
   await nav.getByRole("button", { name: /Suppliers/ }).click();
@@ -703,7 +712,10 @@ test("hides management and receiving actions from Staff", async ({ page }) => {
     page.getByRole("button", { name: "+ Add Medicine" }),
   ).toHaveCount(0);
   await expect(
-    page.getByRole("button", { name: "Receive purchase" }),
+    page.getByRole("button", { name: "New Purchase Order" }),
+  ).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "Add Stock Batch" }),
   ).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Acknowledge" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
@@ -733,7 +745,8 @@ test("provides read-only reporting access to Management", async ({ page }) => {
   await expect(page.getByRole("button", { name: "+ User" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "+ Category" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "+ Add Medicine" })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Receive purchase" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "New Purchase Order" })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Add Stock Batch" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Acknowledge" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Dismiss" })).toHaveCount(0);
