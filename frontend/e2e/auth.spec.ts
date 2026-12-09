@@ -601,38 +601,24 @@ test("shows management and receiving actions to Admin", async ({ page }) => {
     .getByRole("button", { name: /^Overview$/ })
     .click();
   await page.getByRole("button", { name: "Account settings" }).click();
-  await page
-    .getByRole("region", { name: "Account settings" })
-    .getByRole("button", { name: "Edit profile" })
-    .click();
-  const profileDialog = page.getByRole("dialog", { name: "Edit profile" });
-  await profileDialog
-    .getByLabel("Name", { exact: true })
-    .fill("Updated QA User");
-  await profileDialog
-    .getByLabel("Email", { exact: true })
+  const settingsRegion = page.getByRole("region", { name: "Account settings" });
+  await expect(settingsRegion).toBeVisible();
+  await settingsRegion.getByLabel("Full name").fill("Updated QA User");
+  await settingsRegion
+    .getByLabel("Email address")
     .fill("updated.qa@pharmasense.local");
-  await profileDialog.getByRole("button", { name: "Save profile" }).click();
-  await expect(
-    page.getByRole("region", { name: "Account settings" }),
-  ).toContainText("Updated QA User");
-  await expect(
-    page.getByRole("region", { name: "Account settings" }),
-  ).toContainText("Admin");
-  await page
-    .getByRole("region", { name: "Account settings" })
-    .getByRole("button", { name: "Change password" })
-    .click();
-  const passwordDialog = page.getByRole("dialog", { name: "Change password" });
-  await expect(passwordDialog).toBeVisible();
-  await passwordDialog.getByLabel("Current password").fill("old-password");
-  await passwordDialog
+  await settingsRegion.getByRole("button", { name: "Save profile" }).click();
+  await expect(settingsRegion).toContainText("Updated QA User");
+  await expect(settingsRegion).toContainText("Admin");
+  await settingsRegion.getByRole("tab", { name: "Security & 2FA" }).click();
+  await settingsRegion.getByLabel("Current password").fill("old-password");
+  await settingsRegion
     .getByLabel("New password", { exact: true })
     .fill("new-password-123");
-  await passwordDialog
+  await settingsRegion
     .getByLabel("Confirm new password")
     .fill("new-password-123");
-  await passwordDialog.getByRole("button", { name: "Change password" }).click();
+  await settingsRegion.getByRole("button", { name: "Update password" }).click();
   await expect(page.getByLabel("Email address")).toBeVisible();
 });
 
@@ -1339,4 +1325,209 @@ test("supports domain QR link and free openFDA fallback hint when OpenAI quota i
   await expect(scannerDialog.getByText("Reference Monograph (openFDA / Catalog fallback)")).toBeVisible();
   await expect(scannerDialog.getByText("TYLENOL · ACETAMINOPHEN")).toBeVisible();
   await expect(scannerDialog.getByText("Do not exceed recommended dose.")).toBeVisible();
+});
+
+test("supports dedicated Settings screen with 2FA setup, session revocation, preferences, and Admin workspace settings", async ({
+  page,
+}) => {
+  let mfaEnabled = false;
+  let recoveryCodesRemaining = 0;
+  let savedPrefs = {
+    defaultSection: "all",
+    tableDensity: "comfortable",
+    defaultMedicineUnit: "Tablet",
+    defaultReorderLevel: 10,
+    autoLookupOnScan: true,
+  };
+  let workspaceSettings = {
+    pharmacyName: "PharmaSense",
+    expiryWarningDays: 30,
+    forecastWindowDays: 7,
+    forecastHorizonDays: 7,
+    replenishmentWindowDays: 30,
+    replenishmentTargetDays: 14,
+    updatedAt: null as string | null,
+  };
+
+  await mockDashboardApi(page, "Admin");
+  await page.route("**/api/v1/auth/me", async (route) => {
+    if (route.request().method() === "PATCH") {
+      const body = route.request().postDataJSON() as {
+        name?: string;
+        email?: string;
+        preferences?: typeof savedPrefs;
+      };
+      if (body.preferences) {
+        savedPrefs = { ...savedPrefs, ...body.preferences };
+      }
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: {
+            id: 1,
+            name: body.name ?? "QA User",
+            email: body.email ?? "qa@pharmasense.local",
+            role: "Admin",
+            mfaEnabled,
+            recoveryCodesRemaining,
+            mfaRequiredByPolicy: false,
+            preferences: savedPrefs,
+          },
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        success: true,
+        data: {
+          id: 1,
+          name: "QA User",
+          email: "qa@pharmasense.local",
+          role: "Admin",
+          mfaEnabled,
+          recoveryCodesRemaining,
+          mfaRequiredByPolicy: false,
+          preferences: savedPrefs,
+        },
+      }),
+    });
+  });
+
+  await page.route("**/api/v1/settings**", async (route) => {
+    if (route.request().method() === "PATCH") {
+      const body = route.request().postDataJSON() as Partial<typeof workspaceSettings>;
+      workspaceSettings = {
+        ...workspaceSettings,
+        ...body,
+        updatedAt: "2026-12-09T12:00:00.000Z",
+      };
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: { workspace: workspaceSettings },
+        }),
+      });
+      return;
+    }
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        success: true,
+        data: {
+          workspace: workspaceSettings,
+          capabilities: {
+            requirePrivilegedMfa: false,
+            mfaEncryptionConfigured: true,
+            emailConfigured: true,
+            aiLookupConfigured: false,
+            demoSeedEnabled: true,
+          },
+        },
+      }),
+    });
+  });
+
+  await page.route("**/api/v1/auth/mfa/enroll/start", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        success: true,
+        data: {
+          secret: "JBSWY3DPEHPK3PXP",
+          otpauthUrl: "otpauth://totp/PharmaSense:qa@pharmasense.local?secret=JBSWY3DPEHPK3PXP&issuer=PharmaSense",
+        },
+      }),
+    });
+  });
+
+  await page.route("**/api/v1/auth/mfa/enroll/confirm", async (route) => {
+    mfaEnabled = true;
+    recoveryCodesRemaining = 10;
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        success: true,
+        data: {
+          mfaEnabled: true,
+          recoveryCodesRemaining: 10,
+          recoveryCodes: [
+            "CODE-1111", "CODE-2222", "CODE-3333", "CODE-4444", "CODE-5555",
+            "CODE-6666", "CODE-7777", "CODE-8888", "CODE-9999", "CODE-0000",
+          ],
+        },
+      }),
+    });
+  });
+
+  await page.route("**/api/v1/auth/sessions/revoke-all", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        success: true,
+        data: {
+          token: "refreshed-session-token",
+          revokedOtherSessions: true,
+          user: { id: 1, name: "QA User", email: "qa@pharmasense.local", role: "Admin" },
+        },
+      }),
+    });
+  });
+
+  await signIn(page);
+
+  await page
+    .getByRole("navigation", { name: "Workspace navigation" })
+    .getByRole("button", { name: /^Settings$/ })
+    .click();
+
+  const settings = page.getByRole("region", { name: "Account settings" });
+  await expect(settings).toBeVisible();
+  await expect(settings.getByText("Role & permissions")).toBeVisible();
+
+  // Security & 2FA tab
+  await settings.getByRole("tab", { name: "Security & 2FA" }).click();
+  await settings.getByRole("button", { name: "Set up authenticator" }).click();
+  await expect(settings.getByLabel("Authenticator manual setup key")).toHaveText("JBSWY3DPEHPK3PXP");
+  await settings.getByPlaceholder("123456").fill("123456");
+  await settings.getByRole("button", { name: "Verify & enable 2FA" }).click();
+  await expect(settings.getByLabel("New two-factor recovery codes")).toContainText("CODE-1111");
+  await expect(settings.getByText("10 / 10")).toBeVisible();
+
+  await settings.getByRole("button", { name: "Sign out all other devices" }).click();
+  await expect(settings.getByText(/All other active sessions and devices have been signed out/)).toBeVisible();
+
+  // Preferences tab
+  await settings.getByRole("tab", { name: "Preferences" }).click();
+  await settings.getByLabel("Table density").selectOption("compact");
+  await settings.getByLabel("Default unit for new medicines").selectOption("Capsule");
+  await settings.getByLabel("Default reorder level for new medicines").fill("25");
+  await settings.getByRole("button", { name: "Save preferences" }).click();
+  await expect(settings.getByText("Personal preferences saved and applied.")).toBeVisible();
+  await expect(page.locator(".dashboard-shell.density-compact")).toBeVisible();
+
+  // Workspace & System tab
+  await settings.getByRole("tab", { name: "Workspace & System" }).click();
+  await settings.getByLabel("Workspace display name").fill("Metro Dispensary");
+  await settings.getByLabel("Expiry warning window (days)").fill("45");
+  await settings.getByRole("button", { name: "Save workspace settings" }).click();
+  await expect(settings.getByText(/Workspace thresholds saved/)).toBeVisible();
+  await expect(page.locator("aside")).toContainText("Metro Dispensary");
+  await expect(settings.getByText("openFDA fallback")).toBeVisible();
+
+  // Verify saved medicine defaults apply in Add Medicine modal
+  await page.getByRole("button", { name: "← Overview" }).click();
+  await page.getByRole("button", { name: "+ Add Medicine" }).click();
+  await expect(page.getByLabel("Unit")).toHaveValue("Capsule");
+  await expect(page.getByLabel("Reorder level")).toHaveValue("25");
 });

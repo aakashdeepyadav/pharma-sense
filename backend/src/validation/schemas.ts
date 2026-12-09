@@ -105,10 +105,47 @@ export const passwordResetConfirmSchema = z.object({
   newPassword: z.string().min(12).max(100),
 });
 
+export const userPreferencesSchema = z.object({
+  defaultSection: z.enum([
+    'all',
+    'section-alerts',
+    'section-replenishment',
+    'section-forecast',
+    'section-analytics',
+    'section-medicines',
+    'section-categories',
+    'section-suppliers',
+    'section-purchases',
+    'section-batches',
+    'section-transactions',
+    'section-audit',
+    'section-users',
+    'section-settings',
+  ]).optional(),
+  tableDensity: z.enum(['comfortable', 'compact']).optional(),
+  defaultMedicineUnit: z.string().trim().min(1).max(50).optional(),
+  defaultReorderLevel: z.coerce.number().int().min(0).max(100_000).optional(),
+  autoLookupOnScan: z.boolean().optional(),
+});
+
 export const profileUpdateSchema = z.object({
   name: z.string().trim().min(1).max(150).optional(),
   email: z.string().trim().email().max(254).transform((value) => value.toLowerCase()).optional(),
+  preferences: userPreferencesSchema.optional(),
 }).refine((value) => Object.keys(value).length > 0);
+
+export const workspaceSettingsUpdateSchema = z.object({
+  pharmacyName: z.string().trim().min(1).max(120).optional(),
+  expiryWarningDays: z.coerce.number().int().min(7).max(180).optional(),
+  forecastWindowDays: z.coerce.number().int().min(1).max(30).optional(),
+  forecastHorizonDays: z.coerce.number().int().min(1).max(30).optional(),
+  replenishmentWindowDays: z.coerce.number().int().min(7).max(90).optional(),
+  replenishmentTargetDays: z.coerce.number().int().min(1).max(60).optional(),
+}).refine((value) => Object.keys(value).length > 0);
+
+export const alertsQuerySchema = z.object({
+  expiryWarningDays: z.coerce.number().int().min(7).max(180).optional(),
+});
 
 export const supplierQuerySchema = z.object({
   search: z.string().trim().max(150).optional(),

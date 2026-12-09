@@ -1549,4 +1549,205 @@ describe('PharmaSense API', () => {
       await prisma.user.delete({ where: { id: staff.id } });
     }
   });
+
+  it('supports user preferences, authenticated 2FA management, session revocation, and Admin workspace settings', async () => {
+    const admin = await createUserForRole('Admin');
+    const staff = await createUserForRole('Staff');
+    const password = `SettingsPass-${crypto.randomUUID()}`;
+    const passwordHash = await bcrypt.hash(password, 4);
+    await prisma.user.update({ where: { id: admin.id }, data: { passwordHash } });
+    await prisma.user.update({ where: { id: staff.id }, data: { passwordHash } });
+
+    const adminToken = createAccessToken({ id: admin.id, role: 'Admin', sessionVersion: admin.sessionVersion });
+    const staffToken = createAccessToken({ id: staff.id, role: 'Staff', sessionVersion: staff.sessionVersion });
+    const previousWorkspace = await prisma.workspaceSetting.findUnique({ where: { id: 1 } });
+    const previousRequireMfa = process.env.REQUIRE_PRIVILEGED_MFA;
+
+    try {
+      // 1. User preferences persist via PATCH /api/v1/auth/me and appear on GET /api/v1/auth/me
+      const prefRes = await fetch(`${baseUrl}/api/v1/auth/me`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${staffToken}` },
+        body: JSON.stringify({
+          preferences: {
+            defaultSection: 'section-alerts',
+            tableDensity: 'compact',
+            defaultMedicineUnit: 'Capsule',
+            defaultReorderLevel: 25,
+            autoLookupOnScan: false,
+          },
+        }),
+      });
+      assert.equal(prefRes.status, 200);
+
+      const meRes = await fetch(`${baseUrl}/api/v1/auth/me`, {
+        headers: { Authorization: `Bearer ${staffToken}` },
+      });
+      assert.equal(meRes.status, 200);
+      const meBody = (await meRes.json()) as {
+        data: {
+          mfaEnabled: boolean;
+          recoveryCodesRemaining: number;
+          preferences: {
+            defaultSection: string;
+            tableDensity: string;
+            defaultMedicineUnit: string;
+            defaultReorderLevel: number;
+            autoLookupOnScan: boolean;
+          };
+        };
+      };
+      assert.equal(meBody.data.mfaEnabled, false);
+      assert.equal(meBody.data.preferences.defaultSection, 'section-alerts');
+      assert.equal(meBody.data.preferences.tableDensity, 'compact');
+      assert.equal(meBody.data.preferences.defaultMedicineUnit, 'Capsule');
+      assert.equal(meBody.data.preferences.defaultReorderLevel, 25);
+      assert.equal(meBody.data.preferences.autoLookupOnScan, false);
+
+      // 2. Authenticated self-service 2FA enroll, recovery code regeneration, and disable
+      const startRes = await fetch(`${baseUrl}/api/v1/auth/mfa/enroll/start`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${staffToken}` },
+      });
+      assert.equal(startRes.status, 200);
+      const startBody = (await startRes.json()) as { data: { secret: string; otpauthUrl: string } };
+      assert.match(startBody.data.otpauthUrl, /^otpauth:\/\/totp\//u);
+
+      const confirmRes = await fetch(`${baseUrl}/api/v1/auth/mfa/enroll/confirm`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${staffToken}` },
+        body: JSON.stringify({ code: totpForStep(startBody.data.secret, totpStepAt()) }),
+      });
+      assert.equal(confirmRes.status, 200);
+      const confirmBody = (await confirmRes.json()) as {
+        data: { mfaEnabled: boolean; recoveryCodes: string[]; recoveryCodesRemaining: number };
+      };
+      assert.equal(confirmBody.data.mfaEnabled, true);
+      assert.equal(confirmBody.data.recoveryCodes.length, 10);
+      assert.equal(confirmBody.data.recoveryCodesRemaining, 10);
+
+      const regenRes = await fetch(`${baseUrl}/api/v1/auth/mfa/recovery-codes/regenerate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${staffToken}` },
+        body: JSON.stringify({ currentPassword: password }),
+      });
+      assert.equal(regenRes.status, 200);
+      const regenBody = (await regenRes.json()) as { data: { recoveryCodes: string[] } };
+      assert.equal(regenBody.data.recoveryCodes.length, 10);
+      assert.notDeepEqual(regenBody.data.recoveryCodes, confirmBody.data.recoveryCodes);
+
+      // Enforced policy blocks disabling 2FA
+      process.env.REQUIRE_PRIVILEGED_MFA = 'true';
+      const blockedDisableRes = await fetch(`${baseUrl}/api/v1/auth/mfa/disable`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${staffToken}` },
+        body: JSON.stringify({ currentPassword: password }),
+      });
+      assert.equal(blockedDisableRes.status, 409);
+
+      // Optional policy allows disabling 2FA
+      process.env.REQUIRE_PRIVILEGED_MFA = 'false';
+      const disableRes = await fetch(`${baseUrl}/api/v1/auth/mfa/disable`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${staffToken}` },
+        body: JSON.stringify({ currentPassword: password }),
+      });
+      assert.equal(disableRes.status, 200);
+      assert.equal((await prisma.user.findUniqueOrThrow({ where: { id: staff.id } })).mfaEnabled, false);
+
+      // 3. Revoke all other sessions invalidates old token and returns a working replacement token
+      const revokeRes = await fetch(`${baseUrl}/api/v1/auth/sessions/revoke-all`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${staffToken}` },
+      });
+      assert.equal(revokeRes.status, 200);
+      const revokeBody = (await revokeRes.json()) as { data: { token: string; revokedOtherSessions: boolean } };
+      assert.equal(revokeBody.data.revokedOtherSessions, true);
+
+      const oldTokenCheck = await fetch(`${baseUrl}/api/v1/auth/me`, {
+        headers: { Authorization: `Bearer ${staffToken}` },
+      });
+      assert.equal(oldTokenCheck.status, 401);
+
+      const newTokenCheck = await fetch(`${baseUrl}/api/v1/auth/me`, {
+        headers: { Authorization: `Bearer ${revokeBody.data.token}` },
+      });
+      assert.equal(newTokenCheck.status, 200);
+
+      // 4. Workspace settings read by all authenticated users, writable only by Admin
+      const staffForbidden = await fetch(`${baseUrl}/api/v1/settings/workspace`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${revokeBody.data.token}` },
+        body: JSON.stringify({ expiryWarningDays: 45 }),
+      });
+      assert.equal(staffForbidden.status, 403);
+
+      const adminUpdate = await fetch(`${baseUrl}/api/v1/settings/workspace`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${adminToken}` },
+        body: JSON.stringify({
+          pharmacyName: 'Central Dispensary',
+          expiryWarningDays: 45,
+          forecastWindowDays: 14,
+          forecastHorizonDays: 10,
+          replenishmentWindowDays: 45,
+          replenishmentTargetDays: 21,
+        }),
+      });
+      assert.equal(adminUpdate.status, 200);
+
+      const getSettings = await fetch(`${baseUrl}/api/v1/settings`, {
+        headers: { Authorization: `Bearer ${revokeBody.data.token}` },
+      });
+      assert.equal(getSettings.status, 200);
+      const settingsPayload = (await getSettings.json()) as {
+        data: {
+          workspace: {
+            pharmacyName: string;
+            expiryWarningDays: number;
+            forecastWindowDays: number;
+            forecastHorizonDays: number;
+            replenishmentWindowDays: number;
+            replenishmentTargetDays: number;
+          };
+        };
+      };
+      assert.equal(settingsPayload.data.workspace.pharmacyName, 'Central Dispensary');
+      assert.equal(settingsPayload.data.workspace.expiryWarningDays, 45);
+      assert.equal(settingsPayload.data.workspace.forecastWindowDays, 14);
+      assert.equal(settingsPayload.data.workspace.forecastHorizonDays, 10);
+      assert.equal(settingsPayload.data.workspace.replenishmentWindowDays, 45);
+      assert.equal(settingsPayload.data.workspace.replenishmentTargetDays, 21);
+
+      // Alerts endpoint picks up workspace expiryWarningDays
+      const alertsRes = await fetch(`${baseUrl}/api/v1/alerts`, {
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(alertsRes.status, 200);
+      const alertsPayload = (await alertsRes.json()) as { meta: { expiryWarningDays: number } };
+      assert.equal(alertsPayload.meta.expiryWarningDays, 45);
+    } finally {
+      if (previousRequireMfa === undefined) delete process.env.REQUIRE_PRIVILEGED_MFA;
+      else process.env.REQUIRE_PRIVILEGED_MFA = previousRequireMfa;
+      if (previousWorkspace) {
+        await prisma.workspaceSetting.upsert({
+          where: { id: 1 },
+          create: previousWorkspace,
+          update: {
+            pharmacyName: previousWorkspace.pharmacyName,
+            expiryWarningDays: previousWorkspace.expiryWarningDays,
+            forecastWindowDays: previousWorkspace.forecastWindowDays,
+            forecastHorizonDays: previousWorkspace.forecastHorizonDays,
+            replenishmentWindowDays: previousWorkspace.replenishmentWindowDays,
+            replenishmentTargetDays: previousWorkspace.replenishmentTargetDays,
+            updatedById: previousWorkspace.updatedById,
+          },
+        });
+      } else {
+        await prisma.workspaceSetting.deleteMany({ where: { id: 1 } });
+      }
+      await prisma.auditLog.deleteMany({ where: { userId: { in: [admin.id, staff.id] } } });
+      await prisma.user.deleteMany({ where: { id: { in: [admin.id, staff.id] } } });
+    }
+  });
 });

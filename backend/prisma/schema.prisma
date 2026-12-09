@@ -18,12 +18,14 @@ model User {
   mfaSecretEncrypted   String?
   mfaRecoveryCodes     String?
   mfaLastUsedStep      Int?
-  roleId               Int
-  role                 Role                  @relation(fields: [roleId], references: [id])
-  transactions         StockTransaction[]
-  auditLogs            AuditLog[]
-  purchases            Purchase[]            @relation("PurchasesCreated")
-  replenishmentReviews ReplenishmentReview[]
+  roleId                   Int
+  role                     Role                  @relation(fields: [roleId], references: [id])
+  preferences              String?
+  transactions             StockTransaction[]
+  auditLogs                AuditLog[]
+  purchases                Purchase[]            @relation("PurchasesCreated")
+  replenishmentReviews     ReplenishmentReview[]
+  updatedWorkspaceSettings WorkspaceSetting[]    @relation("WorkspaceSettingsUpdatedBy")
 }
 
 model Role {
@@ -173,4 +175,17 @@ model ReplenishmentReview {
   reviewedAt DateTime @updatedAt
 
   @@index([reviewerId])
+}
+
+model WorkspaceSetting {
+  id                      Int      @id @default(1)
+  pharmacyName            String   @default("PharmaSense")
+  expiryWarningDays       Int      @default(30)
+  forecastWindowDays      Int      @default(7)
+  forecastHorizonDays     Int      @default(7)
+  replenishmentWindowDays Int      @default(30)
+  replenishmentTargetDays Int      @default(14)
+  updatedAt               DateTime @updatedAt
+  updatedById             Int?
+  updatedBy               User?    @relation("WorkspaceSettingsUpdatedBy", fields: [updatedById], references: [id], onDelete: SetNull)
 }

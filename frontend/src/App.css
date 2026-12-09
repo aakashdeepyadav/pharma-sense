@@ -631,6 +631,16 @@ html, body {
   background: #f8fafc;
 }
 
+.dashboard-shell.density-compact thead th {
+  padding: 6px 12px;
+  font-size: 10.5px;
+}
+
+.dashboard-shell.density-compact tbody td {
+  padding: 7px 12px;
+  font-size: 12.5px;
+}
+
 #section-replenishment thead th,
 #section-replenishment tbody td {
   padding-left: 12px;
