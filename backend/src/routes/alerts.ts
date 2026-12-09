@@ -4,20 +4,13 @@ import { AuthenticatedRequest, requireRoles } from '../auth';
 import { sendApiError } from '../lib/api';
 import { availableStock, isBatchExpired } from '../domain/stockRules';
 import { getWorkspaceSettings } from '../lib/settings';
-import { alertsQuerySchema } from '../validation/schemas';
 
 const router = Router();
 
-router.get('/', async (req: Request, res: Response) => {
-  const query = alertsQuerySchema.safeParse(req.query);
-  if (!query.success) {
-    sendApiError(res, 400, 'VALIDATION_ERROR', 'Invalid alert parameters', query.error.issues);
-    return;
-  }
-
+router.get('/', async (_req: Request, res: Response) => {
   try {
     const workspaceSettings = await getWorkspaceSettings();
-    const expiryWarningDays = query.data.expiryWarningDays ?? workspaceSettings.expiryWarningDays;
+    const expiryWarningDays = workspaceSettings.expiryWarningDays;
     const medicines = await prisma.medicine.findMany({
       include: { batches: true },
       orderBy: { genericName: 'asc' },

@@ -143,10 +143,6 @@ export const workspaceSettingsUpdateSchema = z.object({
   replenishmentTargetDays: z.coerce.number().int().min(1).max(60).optional(),
 }).refine((value) => Object.keys(value).length > 0);
 
-export const alertsQuerySchema = z.object({
-  expiryWarningDays: z.coerce.number().int().min(7).max(180).optional(),
-});
-
 export const supplierQuerySchema = z.object({
   search: z.string().trim().max(150).optional(),
   contactInfo: z.string().trim().max(300).optional(),

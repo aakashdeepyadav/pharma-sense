@@ -1530,4 +1530,236 @@ test("supports dedicated Settings screen with 2FA setup, session revocation, pre
   await page.getByRole("button", { name: "+ Add Medicine" }).click();
   await expect(page.getByLabel("Unit")).toHaveValue("Capsule");
   await expect(page.getByLabel("Reorder level")).toHaveValue("25");
+  await page.getByRole("button", { name: "Cancel" }).click();
+
+  // Signing out clears compact density & preferences before another role signs in
+  await page.getByRole("button", { name: "Sign out" }).click();
+  await mockDashboardApi(page, "Management");
+  await signIn(page);
+  await expect(page.locator(".dashboard-shell.density-compact")).toHaveCount(0);
+  await page
+    .getByRole("navigation", { name: "Workspace navigation" })
+    .getByRole("button", { name: /^Settings$/ })
+    .click();
+  const mgmtSettings = page.getByRole("region", { name: "Account settings" });
+  await mgmtSettings.getByRole("tab", { name: "Workspace & System" }).click();
+  await expect(mgmtSettings.getByText("Read-only (Admin only)")).toBeVisible();
+  await expect(mgmtSettings.getByLabel("Workspace display name")).toBeDisabled();
+  await expect(mgmtSettings.getByRole("button", { name: "Save workspace settings" })).toHaveCount(0);
+  await expect(mgmtSettings.getByRole("button", { name: "Open User Management" })).toHaveCount(0);
+});
+
+test("enforces role-scoped Settings permissions and shortcuts across Pharmacist, Inventory Manager, Staff, and Management", async ({
+  page,
+}) => {
+  const roleCases = [
+    {
+      role: "Pharmacist",
+      expectCatalogWrite: true,
+      expectSuppliers: false,
+      expectAuditShortcut: false,
+      expectUserMgmt: false,
+    },
+    {
+      role: "Inventory Manager",
+      expectCatalogWrite: true,
+      expectSuppliers: true,
+      expectAuditShortcut: true,
+      expectUserMgmt: false,
+    },
+    {
+      role: "Staff",
+      expectCatalogWrite: false,
+      expectSuppliers: false,
+      expectAuditShortcut: false,
+      expectUserMgmt: false,
+    },
+    {
+      role: "Management",
+      expectCatalogWrite: false,
+      expectSuppliers: false,
+      expectAuditShortcut: false,
+      expectUserMgmt: false,
+    },
+  ] as const;
+
+  for (const rc of roleCases) {
+    await mockDashboardApi(page, rc.role);
+    await signIn(page);
+    await page
+      .getByRole("navigation", { name: "Workspace navigation" })
+      .getByRole("button", { name: /^Settings$/ })
+      .click();
+
+    const settings = page.getByRole("region", { name: "Account settings" });
+    await expect(settings).toBeVisible();
+    await expect(settings.getByText("Role & permissions")).toBeVisible();
+    await expect(settings).toContainText(rc.expectCatalogWrite ? "Read & Write" : "Read-only");
+    await expect(
+      settings.locator("div").filter({ hasText: /^Manage suppliers/ }).first(),
+    ).toContainText(rc.expectSuppliers ? "Allowed" : "Read-only");
+
+    await settings.getByRole("tab", { name: "Preferences" }).click();
+    const landingSelect = settings.getByLabel("Default landing screen");
+    await expect(landingSelect.locator('option[value="section-audit"]')).toHaveCount(
+      rc.expectAuditShortcut ? 1 : 0,
+    );
+    await expect(landingSelect.locator('option[value="section-users"]')).toHaveCount(
+      rc.expectUserMgmt ? 1 : 0,
+    );
+
+    await settings.getByRole("tab", { name: "Workspace & System" }).click();
+    await expect(settings.getByText("Read-only (Admin only)")).toBeVisible();
+    await expect(settings.getByRole("button", { name: "Open Audit Trail" })).toHaveCount(
+      rc.expectAuditShortcut ? 1 : 0,
+    );
+    await expect(settings.getByRole("button", { name: "Open User Management" })).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Sign out" }).click();
+  }
+});
+
+test("displays user lifecycle notification status on role change and handles safe user deletion", async ({
+  page,
+}) => {
+  const mockUsers = [
+    {
+      id: 1,
+      name: "Admin User",
+      email: "admin@pharmasense.local",
+      active: true,
+      mfaEnabled: true,
+      createdAt: "2026-04-01T00:00:00.000Z",
+      role: { id: 1, name: "Admin" },
+    },
+    {
+      id: 2,
+      name: "Maya Patel",
+      email: "maya@pharmasense.local",
+      active: true,
+      mfaEnabled: false,
+      createdAt: "2026-04-02T00:00:00.000Z",
+      role: { id: 4, name: "Staff" },
+    },
+    {
+      id: 3,
+      name: "Jordan Lee",
+      email: "jordan@pharmasense.local",
+      active: true,
+      mfaEnabled: false,
+      createdAt: "2026-04-03T00:00:00.000Z",
+      role: { id: 4, name: "Staff" },
+    },
+  ];
+  const mockRoles = [
+    { id: 1, name: "Admin" },
+    { id: 2, name: "Pharmacist" },
+    { id: 3, name: "Inventory Manager" },
+    { id: 4, name: "Staff" },
+    { id: 5, name: "Management" },
+  ];
+
+  await mockDashboardApi(page, "Admin");
+  await page.route("**/api/v1/users/roles", async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ success: true, data: mockRoles }),
+    });
+  });
+  await page.route("**/api/v1/users", async (route) => {
+    if (route.request().method() === "GET") {
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({ success: true, data: mockUsers }),
+      });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.route("**/api/v1/users/2", async (route) => {
+    if (route.request().method() === "PATCH") {
+      const payload = route.request().postDataJSON() as { roleId?: number };
+      const nextRole = mockRoles.find((r) => r.id === payload.roleId) ?? mockUsers[1].role;
+      mockUsers[1] = { ...mockUsers[1], role: nextRole };
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: mockUsers[1],
+          meta: {
+            emailDelivery: { sent: true, skipped: false, messageId: "msg-role" },
+            notifications: [
+              { event: "role_changed", delivery: { sent: true, skipped: false, messageId: "msg-role" } },
+            ],
+          },
+        }),
+      });
+      return;
+    }
+    if (route.request().method() === "DELETE") {
+      const idx = mockUsers.findIndex((u) => u.id === 2);
+      if (idx >= 0) mockUsers.splice(idx, 1);
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: true,
+          data: { deleted: true, id: 2 },
+          meta: { emailDelivery: { sent: true, skipped: false, messageId: "msg-del" } },
+        }),
+      });
+      return;
+    }
+    await route.fallback();
+  });
+  await page.route("**/api/v1/users/3", async (route) => {
+    if (route.request().method() === "DELETE") {
+      await route.fulfill({
+        status: 409,
+        contentType: "application/json",
+        body: JSON.stringify({
+          success: false,
+          error: {
+            code: "USER_HAS_HISTORY",
+            message: "This user has inventory or audit history. Deactivate the account instead to preserve the audit trail.",
+          },
+        }),
+      });
+      return;
+    }
+    await route.fallback();
+  });
+
+  await signIn(page);
+  await page
+    .getByRole("navigation", { name: "Workspace navigation" })
+    .getByRole("button", { name: /User Management/ })
+    .click();
+
+  const usersSection = page.locator("#section-users");
+  await expect(usersSection.getByRole("heading", { name: "User access" })).toBeVisible();
+
+  const mayaRow = usersSection.locator("tr", { hasText: "Maya Patel" });
+  await mayaRow.getByRole("button", { name: "Edit" }).click();
+
+  const editDialog = page.getByRole("dialog", { name: "Edit user" });
+  await expect(editDialog).toBeVisible();
+  await editDialog.getByLabel("Role").selectOption("2");
+  await editDialog.getByRole("button", { name: "Save changes" }).click();
+
+  await expect(usersSection.getByText(/Notification email sent for role change\./)).toBeVisible();
+  await expect(mayaRow).toContainText("Pharmacist");
+
+  page.on("dialog", (dialog) => dialog.accept());
+
+  const jordanRow = usersSection.locator("tr", { hasText: "Jordan Lee" });
+  await jordanRow.getByRole("button", { name: "Delete" }).click();
+  await expect(usersSection.getByText(/Deactivate the account instead to preserve the audit trail\./)).toBeVisible();
+
+  await mayaRow.getByRole("button", { name: "Delete" }).click();
+  await expect(usersSection.getByText(/User Maya Patel deleted and notification email sent to maya@pharmasense\.local\./)).toBeVisible();
+  await expect(usersSection.locator("tr", { hasText: "Maya Patel" })).toHaveCount(0);
 });

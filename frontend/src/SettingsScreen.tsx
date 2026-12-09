@@ -543,9 +543,14 @@ export function SettingsScreen({
     { id: "section-forecast", label: "Demand Forecast" },
     { id: "section-analytics", label: "ML & Analytics" },
     { id: "section-medicines", label: "Formulary Catalog" },
+    { id: "section-categories", label: "Categories" },
+    { id: "section-suppliers", label: "Suppliers" },
+    { id: "section-purchases", label: "Purchase Orders" },
     { id: "section-batches", label: "Batches & Expiry" },
+    { id: "section-transactions", label: "Stock Movements" },
     ...(canViewAudit ? [{ id: "section-audit", label: "Audit Trail" }] : []),
     ...(canManageUsers ? [{ id: "section-users", label: "User Management" }] : []),
+    { id: "section-settings", label: "Settings" },
   ];
 
   const permissionItems = [
@@ -1430,6 +1435,15 @@ export function SettingsScreen({
                         className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
                       >
                         Export audit CSV
+                      </button>
+                    )}
+                    {canViewAudit && (
+                      <button
+                        type="button"
+                        onClick={() => onNavigateSection("section-audit")}
+                        className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                      >
+                        Open Audit Trail
                       </button>
                     )}
                     {canManageUsers && (
