@@ -555,7 +555,7 @@ export function SettingsScreen({
 
   const permissionItems = [
     { label: "Formulary catalog", allowed: true, mode: canWriteMedicines ? "Read & Write" : "Read-only" },
-    { label: "Receive stock & purchase orders", allowed: canReceiveStock, mode: canReceiveStock ? "Allowed" : "Restricted" },
+    { label: "Create purchase orders & add stock batches", allowed: canReceiveStock, mode: canReceiveStock ? "Allowed" : "Restricted" },
     { label: "Issue & adjust stock", allowed: canWriteStock, mode: canWriteStock ? "Allowed" : "Restricted" },
     { label: "Acknowledge inventory alerts", allowed: canAcknowledgeAlerts, mode: canAcknowledgeAlerts ? "Allowed" : "Restricted" },
     { label: "Manage suppliers", allowed: canManageSuppliers, mode: canManageSuppliers ? "Allowed" : "Read-only" },

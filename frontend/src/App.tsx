@@ -1028,34 +1028,34 @@ const roleThemeMap: Record<
     tone: "bg-emerald-50 text-emerald-700 border-emerald-200",
     accent: "text-emerald-700",
     description:
-      "Full operational control across inventory, purchasing, user access, and ML governance.",
+      "Full operational control across inventory, purchase orders, user access, and ML governance.",
     workspace: "Administration and operational oversight",
-    priorities: ["Approve replenishment reviews", "Manage users and access", "Monitor inventory & ML integrity"],
+    priorities: ["Approve replenishment reviews", "Manage purchase orders & users", "Monitor inventory & ML integrity"],
     accessLabel: "Full System & ML Admin",
   },
   Pharmacist: {
     tone: "bg-sky-50 text-sky-700 border-sky-200",
     accent: "text-sky-700",
     description:
-      "Medication and stock management with dispensing, receiving, and replenishment review controls.",
+      "Medication and stock management with dispensing, batch & purchase order receiving, and replenishment review controls.",
     workspace: "Medication and dispensing operations",
-    priorities: ["Maintain medicine records", "Receive stock and purchases", "Review demand risk before issuing"],
+    priorities: ["Maintain medicine records", "Create purchase orders & add batches", "Review demand risk before issuing"],
     accessLabel: "Clinical & Dispensing Read/Write",
   },
   "Inventory Manager": {
     tone: "bg-violet-50 text-violet-700 border-violet-200",
     accent: "text-violet-700",
     description:
-      "Vendor, batch, audit trail, and stock integrity oversight for the supply chain.",
+      "Supplier, purchase order, batch, audit trail, and stock integrity oversight for the supply chain.",
     workspace: "Supply chain and stock integrity",
-    priorities: ["Manage suppliers and batches", "Receive and reconcile stock", "Review audit history"],
+    priorities: ["Manage suppliers & purchase orders", "Add batches and reconcile stock", "Review audit history"],
     accessLabel: "Supply Chain & Audit Read/Write",
   },
   Staff: {
     tone: "bg-amber-50 text-amber-700 border-amber-200",
     accent: "text-amber-700",
     description:
-      "Operational access for daily stock issue, adjustments, and alert acknowledgement.",
+      "Daily floor access to issue stock, adjust counts, and acknowledge alerts (cannot create purchase orders or add batches).",
     workspace: "Daily stock movement",
     priorities: ["Issue and adjust stock", "Monitor alerts and coverage", "Escalate replenishment needs"],
     accessLabel: "Stock Issue & Alerts Only",
@@ -1064,7 +1064,7 @@ const roleThemeMap: Record<
     tone: "bg-sky-50 text-sky-700 border-sky-200",
     accent: "text-sky-700",
     description:
-      "Read-only executive visibility into inventory health, demand forecasts, and reviewed recommendations.",
+      "Read-only executive visibility into inventory health, purchase orders, demand forecasts, and replenishment reviews.",
     workspace: "Management reporting and oversight",
     priorities: ["Review inventory health", "Monitor demand risk", "Track approved replenishment reviews"],
     accessLabel: "Read-Only Reporting",
@@ -2895,7 +2895,7 @@ function App() {
         setPurchaseFormOpen(false);
         await refreshPurchases();
         await refreshAuditLogs();
-        setError(`${message} Purchase #${createdPurchaseId} remains a draft; receive it from purchase history.`);
+        setError(`${message} Purchase Order #${createdPurchaseId} was saved as a draft; receive it from Purchase Orders.`);
       } else {
         setFormError(message);
       }
@@ -4286,7 +4286,7 @@ function App() {
                   disabled={medicines.length === 0 || suppliers.length === 0}
                   className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-white hover:bg-slate-50 hover:text-slate-900 px-3 py-1.5 text-xs font-medium text-slate-700 transition disabled:cursor-not-allowed disabled:opacity-45"
                 >
-                  Receive purchase
+                  New Purchase Order
                 </button>
               )}
               {canReceiveStock && (
@@ -4295,7 +4295,7 @@ function App() {
                   disabled={medicines.length === 0 || suppliers.length === 0}
                   className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45"
                 >
-                  Receive stock
+                  Add Stock Batch
                 </button>
               )}
               {canManageSuppliers && (
@@ -4484,9 +4484,14 @@ function App() {
             className="max-h-[90vh] w-full max-w-2xl overflow-y-auto overscroll-contain rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
           >
             <div className="flex items-center justify-between mb-5 border-b border-slate-200 pb-4">
-              <h2 id="purchase-form-title" className="text-xl font-bold text-slate-900">
-                Receive purchase
-              </h2>
+              <div>
+                <h2 id="purchase-form-title" className="text-xl font-bold text-slate-900">
+                  Create Purchase Order
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Record a supplier order as a draft to receive later, or receive all items into stock immediately.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setPurchaseFormOpen(false)}
@@ -4655,9 +4660,14 @@ function App() {
             className="max-h-[90vh] w-full max-w-2xl overflow-y-auto rounded-2xl border border-slate-200 bg-white p-6 shadow-xs"
           >
             <div className="flex items-center justify-between mb-5 border-b border-slate-200 pb-4">
-              <h2 id="batch-form-title" className="text-xl font-bold text-slate-900">
-                Receive stock batch
-              </h2>
+              <div>
+                <h2 id="batch-form-title" className="text-xl font-bold text-slate-900">
+                  Add Stock Batch
+                </h2>
+                <p className="mt-1 text-xs text-slate-500">
+                  Add a single batch directly into stock without creating a purchase order.
+                </p>
+              </div>
               <button
                 type="button"
                 onClick={() => setBatchFormOpen(false)}
@@ -4825,7 +4835,7 @@ function App() {
                 disabled={saving}
                 className="rounded-lg bg-teal-700 px-4 py-2 text-sm font-semibold text-white hover:bg-teal-800 disabled:opacity-50"
               >
-                {saving ? "Receiving..." : "Receive stock"}
+                {saving ? "Adding..." : "Add to stock"}
               </button>
             </div>
           </form>
@@ -5430,7 +5440,7 @@ function App() {
                 Set up your medicine inventory
               </h3>
               <p className="text-sm text-slate-600 max-w-2xl">
-                Add your active pharmaceutical formulations or record an incoming purchase batch to begin tracking stock levels, automated reorder thresholds, and demand forecasts.
+                Add your active pharmaceutical formulations, create a supplier purchase order, or add a stock batch to begin tracking stock levels, automated reorder thresholds, and demand forecasts.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-3">
@@ -5449,7 +5459,7 @@ function App() {
                   onClick={openCreatePurchaseForm}
                   className="rounded-xl border border-slate-200 bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100 hover:text-slate-900 transition"
                 >
-                  Initiate Receipt
+                  New Purchase Order
                 </button>
               )}
             </div>
@@ -5807,7 +5817,7 @@ function App() {
                               onClick={() => openPurchaseFormForReplenishment(item)}
                               className="rounded-md border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-medium text-teal-700 hover:bg-teal-100"
                             >
-                              Prepare purchase
+                              Create Purchase Order
                             </button>
                           )}
                           {(!canReviewReplenishment || decision !== "PENDING") && (
@@ -7215,7 +7225,7 @@ function App() {
           <section id="section-purchases" className="bg-white rounded-2xl shadow-xs border border-slate-200 overflow-hidden ">
             <div className="p-6 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
               <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-                Purchase history
+                Purchase Orders
               </h2>
               <span className="rounded-full border border-slate-200 bg-white px-2.5 py-0.5 text-xs font-semibold text-slate-600">
                 {purchases.length}
@@ -7225,7 +7235,7 @@ function App() {
               <table className="w-full text-left">
                 <thead className="bg-slate-50 text-slate-500 text-xs font-semibold uppercase tracking-wider border-b border-slate-200">
                   <tr>
-                    <th className="px-6 py-4">Purchase</th>
+                    <th className="px-6 py-4">Order</th>
                     <th className="px-6 py-4">Supplier</th>
                     <th className="px-6 py-4">Items</th>
                     <th className="px-6 py-4">Created</th>
@@ -7240,7 +7250,7 @@ function App() {
                         colSpan={canReceiveStock ? 6 : 5}
                         className="px-6 py-8 text-center text-slate-500"
                       >
-                        No purchases have been recorded yet.
+                        No purchase orders have been recorded yet.
                       </td>
                     </tr>
                   ) : (
@@ -7273,7 +7283,7 @@ function App() {
                                 onClick={() => void receivePurchase(purchase.id)}
                                 className="text-teal-700 hover:text-teal-700 font-medium"
                               >
-                                Receive
+                                Receive order
                               </button>
                             )}
                           </td>
