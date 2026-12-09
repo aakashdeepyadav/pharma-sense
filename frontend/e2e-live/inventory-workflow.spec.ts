@@ -122,6 +122,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
     page.getByRole("cell", { name: medicineName, exact: true }),
   ).toBeVisible();
 
+  await openWorkspaceSection(page, /Batches & Expiry/);
   await page.getByRole("button", { name: "Add Stock Batch" }).click();
   await page
     .getByRole("combobox", { name: "Medicine" })
@@ -183,6 +184,7 @@ test("creates medicine and supplier, receives a batch, and issues stock", async 
   const pastExpiryDate = new Date(Date.now() - 365 * 86_400_000)
     .toISOString()
     .slice(0, 10);
+  await openWorkspaceSection(page, /Batches & Expiry/);
   await page.getByRole("button", { name: "Add Stock Batch" }).click();
   await page
     .getByRole("combobox", { name: "Medicine" })

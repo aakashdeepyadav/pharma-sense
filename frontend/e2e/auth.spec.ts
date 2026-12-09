@@ -593,6 +593,13 @@ test("shows management and receiving actions to Admin", async ({ page }) => {
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Add Stock Batch" }),
+  ).toHaveCount(0);
+  await page
+    .getByRole("navigation", { name: "Workspace navigation" })
+    .getByRole("button", { name: /Batches & Expiry/ })
+    .click();
+  await expect(
+    page.locator("#section-batches").getByRole("button", { name: "Add Stock Batch" }),
   ).toBeVisible();
   await page
     .getByRole("navigation", { name: "Workspace navigation" })
@@ -658,10 +665,14 @@ test("shows medicine and receiving actions to Pharmacist", async ({ page }) => {
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Add Stock Batch" }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   await expect(page.getByRole("button", { name: "+ Supplier" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "+ User" })).toHaveCount(0);
   const nav = page.getByRole("navigation", { name: "Workspace navigation" });
+  await nav.getByRole("button", { name: /Batches & Expiry/ }).click();
+  await expect(
+    page.locator("#section-batches").getByRole("button", { name: "Add Stock Batch" }),
+  ).toBeVisible();
   await nav.getByRole("button", { name: /Formulary Catalog/ }).click();
   await expect(
     page.locator("#section-medicines").getByRole("columnheader", { name: "Actions" }),
@@ -686,8 +697,12 @@ test("shows supplier and audit tools to Inventory Manager", async ({ page }) => 
   ).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Add Stock Batch" }),
-  ).toBeVisible();
+  ).toHaveCount(0);
   const nav = page.getByRole("navigation", { name: "Workspace navigation" });
+  await nav.getByRole("button", { name: /Batches & Expiry/ }).click();
+  await expect(
+    page.locator("#section-batches").getByRole("button", { name: "Add Stock Batch" }),
+  ).toBeVisible();
   await nav.getByRole("button", { name: /Suppliers/ }).click();
   await expect(
     page.locator("#section-suppliers").getByRole("columnheader", { name: "Actions" }),
@@ -726,6 +741,9 @@ test("hides management and receiving actions from Staff", async ({ page }) => {
     page.locator("#section-medicines").getByRole("columnheader", { name: "Actions" }),
   ).toHaveCount(0);
   await nav.getByRole("button", { name: /Batches & Expiry/ }).click();
+  await expect(
+    page.locator("#section-batches").getByRole("button", { name: "Add Stock Batch" }),
+  ).toHaveCount(0);
   const batchRow = page.getByRole("row").filter({ hasText: "QA-BATCH-1" });
   await expect(batchRow.getByRole("button", { name: "Issue" })).toBeVisible();
   await expect(batchRow.getByRole("button", { name: "Adjust" })).toBeVisible();
@@ -766,6 +784,9 @@ test("provides read-only reporting access to Management", async ({ page }) => {
     page.locator("#section-suppliers").getByRole("columnheader", { name: "Actions" }),
   ).toHaveCount(0);
   await nav.getByRole("button", { name: /Batches & Expiry/ }).click();
+  await expect(
+    page.locator("#section-batches").getByRole("button", { name: "Add Stock Batch" }),
+  ).toHaveCount(0);
   await expect(
     page.locator("#section-batches").getByRole("columnheader", { name: "Actions" }),
   ).toHaveCount(0);

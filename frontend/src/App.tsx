@@ -4289,15 +4289,6 @@ function App() {
                   New Purchase Order
                 </button>
               )}
-              {canReceiveStock && (
-                <button
-                  onClick={openCreateBatchForm}
-                  disabled={medicines.length === 0 || suppliers.length === 0}
-                  className="shrink-0 whitespace-nowrap rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 hover:text-slate-900 disabled:cursor-not-allowed disabled:opacity-45"
-                >
-                  Add Stock Batch
-                </button>
-              )}
               {canManageSuppliers && (
                 <button
                   onClick={openCreateSupplierForm}
@@ -7322,32 +7313,44 @@ function App() {
                   {visibleBatches.length}
                 </span>
               </div>
-              {batches.length > 0 && (
-                <div className="flex items-center gap-1.5">
+              <div className="flex flex-wrap items-center gap-2">
+                {batches.length > 0 && (
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setBatchExpiryFilter("all")}
+                      className={`!min-h-0 !px-2.5 !py-1 rounded-md border text-xs font-medium ${
+                        batchExpiryFilter === "all"
+                          ? "border-teal-300 bg-teal-50 text-teal-700"
+                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      All ({batches.length})
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setBatchExpiryFilter("attention")}
+                      className={`!min-h-0 !px-2.5 !py-1 rounded-md border text-xs font-medium ${
+                        batchExpiryFilter === "attention"
+                          ? "border-amber-300 bg-amber-50 text-amber-800"
+                          : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+                      }`}
+                    >
+                      Expiring / Expired ({attentionBatchesCount})
+                    </button>
+                  </div>
+                )}
+                {canReceiveStock && (
                   <button
                     type="button"
-                    onClick={() => setBatchExpiryFilter("all")}
-                    className={`!min-h-0 !px-2.5 !py-1 rounded-md border text-xs font-medium ${
-                      batchExpiryFilter === "all"
-                        ? "border-teal-300 bg-teal-50 text-teal-700"
-                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                    }`}
+                    onClick={openCreateBatchForm}
+                    disabled={medicines.length === 0 || suppliers.length === 0}
+                    className="!min-h-0 !px-3 !py-1.5 rounded-lg border border-teal-200 bg-teal-50 text-xs font-semibold text-teal-800 transition hover:bg-teal-100 disabled:cursor-not-allowed disabled:opacity-45"
                   >
-                    All ({batches.length})
+                    Add Stock Batch
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setBatchExpiryFilter("attention")}
-                    className={`!min-h-0 !px-2.5 !py-1 rounded-md border text-xs font-medium ${
-                      batchExpiryFilter === "attention"
-                        ? "border-amber-300 bg-amber-50 text-amber-800"
-                        : "border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
-                    }`}
-                  >
-                    Expiring / Expired ({attentionBatchesCount})
-                  </button>
-                </div>
-              )}
+                )}
+              </div>
             </div>
             <div className="overflow-x-auto overflow-y-auto max-h-[360px]">
               <table className="w-full text-left">
